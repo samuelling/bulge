@@ -5,7 +5,7 @@ import { marchingCubes } from './mc.js';
 import { adjacency, largestPiece, taubin, eulerCharacteristic, areaVolume, curvature } from './mesh.js';
 
 export const SURF_DEFAULTS = {
-  surfMm: 1.25,        // grid spacing for the brain surface (smaller = more folds, more vertices)
+  surfMm: 1.4,         // grid spacing for the brain surface (smaller = more folds, more vertices, more time)
   sulcus: 0.62,        // 0 = threshold at CSF, 1 = at grey matter; higher opens the sulci wider
   deepFillMm: 22,      // everything deeper than this under the hull is solid (ventricles, deep nuclei)
   skullMm: 1.6,        // grid spacing for the displayed skull
@@ -46,8 +46,10 @@ export function brainSurface(seg, userOpts = {}, progress = () => {}) {
   const hd = edtSq(hull, dims, true);
   const deep2 = (o.deepFillMm / vox) * (o.deepFillMm / vox);
   const hi = tissue.WM, lo = Math.min(tissue.CSF, iso - 20);
+  // the cord is not cortex: stop the surface just below the foramen magnum
+  const nxy = dims[0] * dims[1], zCut = seg.fm ? Math.round(seg.fm[2] - 5 / vox) : -1;
   for (let i = 0; i < n; i++) {
-    if (!brain[i]) F[i] = Math.min(F[i], lo);
+    if (!brain[i] || ((i / nxy) | 0) < zCut) F[i] = Math.min(F[i], lo);
     else if (hd[i] > deep2) F[i] = Math.max(F[i], hi);
     else if (F[i] > hi) F[i] = hi;
   }
@@ -120,4 +122,13 @@ export function skullSDF(seg, progress = () => {}) {
   edtSq(skull, dims, true, d);
   for (let i = 0; i < n; i++) if (skull[i]) { const v = -(Math.sqrt(d[i]) - 0.5) * vox * SDF_SCALE; out[i] = v < -127 ? -127 : v; }
   return { data: out, dims, vox };
+}
+
+// Depth below the brain's hull in mm (0 outside it), as bytes at 0.25 mm. Its downhill direction is
+// "out of the sulcus", which is where the inflation pushes cortex that is still folded in.
+export function hullDepth(seg) {
+  const { dims, vox, hull } = seg;
+  const d = edtSq(hull, dims, true), out = new Uint8Array(hull.length);
+  for (let i = 0; i < out.length; i++) if (hull[i]) { const v = Math.sqrt(d[i]) * vox * 4; out[i] = v > 255 ? 255 : v; }
+  return { data: out, dims, vox, scale: 4 };
 }

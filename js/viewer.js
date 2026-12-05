@@ -77,15 +77,27 @@ export class Viewer {
     this.controls.enablePan = false; this.controls.rotateSpeed = 0.9;
     this.controls.minDistance = 120; this.controls.maxDistance = 2500;
     this.controls.addEventListener('start', () => { this.userMoved = true; });
-    this.userZoom = 1; this.autoDist = 600; this.dir = new THREE.Vector3(-0.78, 0.6, -0.1).normalize();
+    this.userZoom = 1; this.autoDist = 600; this.dir = new THREE.Vector3(-0.62, 0.76, 0.06).normalize();
     canvas.addEventListener('wheel', () => { this.zoomTouched = true; }, { passive: true });
     canvas.addEventListener('touchstart', (e) => { if (e.touches.length > 1) this.zoomTouched = true; }, { passive: true });
-    this.frames = []; this.stats = []; this.t = 0; this.skullMode = 'glass';
+    this.seq = { skull: { frames: [], stats: [], radii: [] }, free: { frames: [], stats: [], radii: [] } };
+    this.active = 'skull'; this.t = 0; this.skullMode = 'glass';
     this.dirty = true;
     const loop = () => { this._raf = requestAnimationFrame(loop); this._tick(); };
     loop();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
     this.resize();
+  }
+
+  // the two inflations of the same cortex: 'skull' (inside the skull) and 'free' (nothing in the way)
+  get frames() { return this.seq[this.active].frames; }
+  get stats() { return this.seq[this.active].stats; }
+  get radii() { return this.seq[this.active].radii; }
+  has(name) { return this.seq[name].frames.length > 0; }
+  setSequence(name) {
+    if (this.active === name || !this.seq[name]) return;
+    this.active = name;
+    if (this.head && this.frames.length) this.setT(this.t);
   }
 
   setInsets(top, bottom) { this.insetTop = top; this.insetBottom = bottom; this.resize(); }
@@ -105,7 +117,8 @@ export class Viewer {
 
   clear() {
     for (const k of ['brain', 'skull']) if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k].material.dispose(); this[k] = null; }
-    this.frames = []; this.stats = []; this.radii = []; this.area0 = null;
+    this.seq = { skull: { frames: [], stats: [], radii: [] }, free: { frames: [], stats: [], radii: [] } };
+    this.active = 'skull'; this.area0 = null;
   }
 
   // head: { quant, centre, brainTri, curv, skullPos, skullTri }
@@ -152,7 +165,7 @@ export class Viewer {
 
   resetView() {
     this.userMoved = false; this.zoomTouched = false;
-    this.dir.set(-0.78, 0.6, -0.1).normalize();
+    this.dir.set(-0.62, 0.76, 0.06).normalize();
     this.controls.target.set(0, 0, -6);
     this._place(this._wantDist(), true);
   }
@@ -170,15 +183,16 @@ export class Viewer {
     this.controls.update();
   }
 
-  addFrame(frame, stat) {
-    this.frames.push(frame); this.stats.push(stat);
+  addFrame(frame, stat, which = 'skull') {
+    const sq = this.seq[which];
+    sq.frames.push(frame); sq.stats.push(stat);
     const q = this.head.quant, c = this.head.centre;
     let r2 = 0;
     for (let i = 0; i < frame.length; i += 21) {
       const x = (frame[i] + 32768) * q.step + q.lo[0] - c[0], y = (frame[i + 1] + 32768) * q.step + q.lo[1] - c[1], z = (frame[i + 2] + 32768) * q.step + q.lo[2] - c[2];
       const d = x * x + y * y + z * z; if (d > r2) r2 = d;
     }
-    this.radii.push(Math.sqrt(r2));
+    sq.radii.push(Math.sqrt(r2));
   }
   _radiusAt(t) {
     if (!this.radii || !this.radii.length) return 0;
@@ -233,7 +247,9 @@ export class Viewer {
     const K = this.stats.length; if (!K) return null;
     const f = Math.max(0, Math.min(1, t)) * (K - 1), a = Math.floor(f), b = Math.min(K - 1, a + 1), w = f - a;
     const A = this.stats[a], B = this.stats[b];
-    return { area: A.area + (B.area - A.area) * w, volume: A.volume + (B.volume - A.volume) * w, outside: A.outside + (B.outside - A.outside) * w };
+    // area is reported on the envelope (fold-overs ironed flat) when the run recorded it
+    const aA = A.envelope ?? A.area, aB = B.envelope ?? B.area;
+    return { area: aA + (aB - aA) * w, volume: A.volume + (B.volume - A.volume) * w, outside: A.outside + (B.outside - A.outside) * w, free: this.active === 'free' };
   }
 
   setSkullMode(mode) {
@@ -257,7 +273,7 @@ export class Viewer {
     this.dirty = true;
   }
   setView(name) {
-    const v = { front: [0, 1, 0.12], back: [0, -1, 0.12], left: [-1, 0, 0.08], right: [1, 0, 0.08], top: [0, 0.001, 1], below: [0.0, 0.5, -0.86], three: [-0.78, 0.6, -0.1] }[name];
+    const v = { front: [0, 1, 0.12], back: [0, -1, 0.12], left: [-1, 0, 0.08], right: [1, 0, 0.08], top: [0, 0.001, 1], below: [0.0, 0.5, -0.86], three: [-0.62, 0.76, 0.06] }[name];
     if (!v) return;
     this.dir.set(v[0], v[1], v[2]).normalize(); this.userMoved = false;
     this._place(this._wantDist(), true);

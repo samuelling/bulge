@@ -1,13 +1,13 @@
 # Demo data
 
-`chris_t1.nii.gz` is the T1-weighted sample from the
-[NiiVue demo images](https://github.com/niivue/niivue-demo-images), acquired by
-Chris Rorden at the McCausland Center for Brain Imaging and distributed under
-[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). It is copied here unchanged.
+`mrhead.nii.gz` is **MRHead**, the de-identified full-head MR sample distributed with
+[3D Slicer](https://www.slicer.org/) (Sample Data module, `MRHead.nrrd` in
+[SlicerTestingData](https://github.com/Slicer/SlicerTestingData)), used under the
+[Slicer License](https://github.com/Slicer/Slicer/blob/main/License.txt). It was converted from
+NRRD to NIfTI with its geometry unchanged; the voxels are untouched.
 
-`chris_t1.bulge` is derived from it (skull and cortex meshes plus the inflation keyframes) by
+`mrhead.bulge` (skull, cortex, and the inflation inside the skull) and `mrhead.free.bulge`
+(the inflation with no skull) are derived from it by
 
-    node tools/precompute.mjs demo/chris_t1.nii.gz demo/chris_t1.bulge \
-      "meta.label=Demo: chris_t1" "meta.credit=chris_t1 · Chris Rorden / NiiVue demo images · CC BY-NC 4.0"
-
-and carries the same licence.
+    node tools/precompute.mjs demo/mrhead.nii.gz demo/mrhead.bulge surfMm=1.5 \
+      "meta.label=Demo: MRHead" "meta.credit=MRHead · 3D Slicer sample data · Slicer License"

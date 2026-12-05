@@ -2,8 +2,8 @@
 import { readVolume } from './nifti.js';
 import { resampleRAS } from './volume.js';
 import { segment, SEG_DEFAULTS } from './segment.js';
-import { brainSurface, skullSurface, skullSDF, SURF_DEFAULTS } from './surface.js';
-import { inflate, quantiser, SIM_DEFAULTS } from './inflate.js';
+import { brainSurface, skullSurface, skullSDF, hullDepth, SURF_DEFAULTS } from './surface.js';
+import { inflate, inflateFree, quantiser, SIM_DEFAULTS } from './inflate.js';
 import { quantiseStatic } from './pack.js';
 
 export const DEFAULTS = { ...SEG_DEFAULTS, ...SURF_DEFAULTS, ...SIM_DEFAULTS };
@@ -33,6 +33,9 @@ export function build(seg, opts = {}, progress = () => {}, onFrame = () => {}) {
     tissue: seg.tissue, brainMl: seg.stats.brainMl, cavityMl: seg.stats.cavityMl, notes: seg.notes,
   };
   progress('Inflating', 0.7);
-  const sim = inflate(brain, sdf, seg.cavity, opts, onFrame.bind(null, head));
-  return { ...head, frames: sim.frames, stats: sim.stats, area0: sim.area0, volume0: sim.volume0 };
+  const depth = hullDepth(seg);
+  const sim = inflate(brain, sdf, seg.cavity, depth, opts, onFrame.bind(null, head, 'skull'));
+  // and once more with nothing in the way
+  const free = inflateFree(brain, q, opts, onFrame.bind(null, head, 'free'));
+  return { ...head, frames: sim.frames, stats: sim.stats, freeFrames: free.frames, freeStats: free.stats, area0: sim.area0, volume0: sim.volume0, exits: seg.exits };
 }

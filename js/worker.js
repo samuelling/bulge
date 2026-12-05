@@ -38,7 +38,7 @@ function doSegment(opts) {
   seg = segment(ras, opts, progress);
   const images = preview(seg);
   postMessage({
-    type: 'prepared', images, info: volInfo, tissue: seg.tissue, stats: seg.stats, notes: seg.notes,
+    type: 'prepared', images, info: volInfo, tissue: seg.tissue, stats: seg.stats, notes: seg.notes, exits: seg.exits.map(x => x.name),
   }, images.map(i => i.data.buffer));
 }
 
@@ -55,14 +55,14 @@ onmessage = async (e) => {
       doSegment(m.opts || {});
     } else if (m.cmd === 'build') {
       let sentHead = false;
-      const r = build(seg, m.opts || {}, progress, (head, frame, stat, k) => {
+      const r = build(seg, m.opts || {}, progress, (head, seq, frame, stat, k) => {
         if (!sentHead) {
           sentHead = true;
           postMessage({ type: 'head', head: { quant: head.quant, centre: head.centre, brainTri: head.brainTri, curv: head.curv, skullPos: head.skullPos, skullTri: head.skullTri, euler: head.euler, brainMl: head.brainMl, cavityMl: head.cavityMl } });
         }
-        postMessage({ type: 'frame', frame, stat, k });
+        postMessage({ type: 'frame', seq, frame, stat, k });
       });
-      postMessage({ type: 'done', area0: r.area0, volume0: r.volume0, frames: r.frames.length });
+      postMessage({ type: 'done', area0: r.area0, volume0: r.volume0, frames: r.frames.length, exits: r.exits.map(x => x.name) });
     }
   } catch (err) {
     postMessage({ type: 'error', message: (err && err.message) || String(err) });

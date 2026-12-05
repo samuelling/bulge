@@ -1,4 +1,5 @@
 // .bulge bundle: one gzip stream holding a JSON header and the binary sections it describes.
+// Sections are optional, so the same format carries a whole subject, or just one frame sequence.
 import { quantiser } from './inflate.js';
 
 const MAGIC = 'BULGE1\n';
@@ -18,38 +19,61 @@ const u8 = (ta) => new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength);
 function deltaTri(tri) { const d = new Int32Array(tri.length); let p = 0; for (let i = 0; i < tri.length; i++) { d[i] = tri[i] - p; p = tri[i]; } return d; }
 function undeltaTri(d) { const t = new Uint32Array(d.length); let p = 0; for (let i = 0; i < d.length; i++) { p += d[i]; t[i] = p; } return t; }
 
+// Keyframes are stored as what is left after predicting each vertex to keep moving as it just did
+// (scaled by the step count between keyframes), in units of q * 0.03 mm, with a dead zone so that
+// vertices at rest cost nothing. The encoder tracks what the decoder will see, so errors do not build up.
+function encodeFrames(frames, steps, T, q) {
+  const n = frames[0].length, K = frames.length, fr = new Int16Array(n * K);
+  fr.set(frames[0], 0);
+  const last = Int16Array.from(frames[0]), prev = Int16Array.from(frames[0]);
+  for (let k = 1; k < K; k++) {
+    const c = frames[k], o = k * n;
+    const r = k > 1 && steps[k - 1] > steps[k - 2] ? (steps[k] - steps[k - 1]) / (steps[k - 1] - steps[k - 2]) : 0;
+    for (let i = 0; i < n; i++) {
+      const p = last[i] + Math.round((last[i] - prev[i]) * r);
+      let d = c[i] - p; if (d <= T && d >= -T) d = 0;
+      const dq = Math.round(d / q);
+      fr[o + i] = dq; prev[i] = last[i]; last[i] = p + dq * q;
+    }
+  }
+  return shuffle(u8(fr), 2);
+}
+function decodeFrames(bytes, K, steps, q) {
+  const fr = new Int16Array(unshuffle(bytes, 2).buffer), n = fr.length / K;
+  const frames = [fr.subarray(0, n)];
+  for (let k = 1; k < K; k++) {
+    const a = frames[k - 1], pv = k > 1 ? frames[k - 2] : a, c = fr.subarray(k * n, (k + 1) * n);
+    const r = k > 1 && steps[k - 1] > steps[k - 2] ? (steps[k] - steps[k - 1]) / (steps[k - 1] - steps[k - 2]) : 0;
+    for (let i = 0; i < n; i++) c[i] = a[i] + Math.round((a[i] - pv[i]) * r) + c[i] * q;
+    frames.push(c);
+  }
+  return frames;
+}
+
 export function quantiseStatic(pos, q) {
   const out = new Int16Array(pos.length);
   for (let i = 0; i < pos.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round((pos[i] - q.lo[i % 3]) / q.step) - 32768));
   return out;
 }
 
+// b: { meta (with stats / freeStats giving each keyframe's step), brainTri?, curv?, frames?, freeFrames?, skullPos?, skullTri?, deadZone?, quant? }
 export async function packBundle(b) {
-  // b: { meta, brainTri, curv(Float32), frames[Int16Array], skullPos(Int16), skullTri, headPos?, headTri? }
-  const nV = b.frames[0].length / 3, K = b.frames.length;
-  const fr = new Int16Array(nV * 3 * K);
-  fr.set(b.frames[0], 0);
-  // frame-to-frame differences, with a 0.09 mm dead zone so vertices resting on bone cost nothing
-  const last = Int16Array.from(b.frames[0]), T = b.deadZone ?? 3;
-  for (let k = 1; k < K; k++) {
-    const c = b.frames[k], o = k * nV * 3;
-    for (let i = 0; i < c.length; i++) { let d = c[i] - last[i]; if (d <= T && d >= -T) d = 0; fr[o + i] = d; last[i] += d; }
+  const T = b.deadZone ?? 8, q = b.quant ?? 3, sections = [], counts = { codec: { q } };
+  const steps = (st, K) => (st && st.length === K) ? st.map(x => x.iter) : Array.from({ length: K }, (_, k) => k);
+  if (b.brainTri) sections.push(['brainTri', shuffle(u8(deltaTri(b.brainTri)), 4)]);
+  if (b.curv) {
+    const curv = new Int8Array(b.curv.length);
+    for (let i = 0; i < curv.length; i++) curv[i] = Math.round(127 * Math.max(-1, Math.min(1, b.curv[i])));
+    sections.push(['curv', u8(curv)]);
   }
-  // curvature arrives normalised to [-1, 1]; int8 is plenty for a two-tone pattern
-  const curv = new Int8Array(b.curv.length);
-  for (let i = 0; i < curv.length; i++) curv[i] = Math.round(127 * Math.max(-1, Math.min(1, b.curv[i])));
-  const sections = [
-    ['brainTri', shuffle(u8(deltaTri(b.brainTri)), 4)],
-    ['curv', u8(curv)],
-    ['frames', shuffle(u8(fr), 2)],
-    ['skullPos', shuffle(u8(b.skullPos), 2)],
-    ['skullTri', shuffle(u8(deltaTri(b.skullTri)), 4)],
-  ];
-  const header = { ...b.meta, nV, frames: K, nSkullV: b.skullPos.length / 3, sections: sections.map(([name, d]) => ({ name, bytes: d.length })) };
+  if (b.frames) { sections.push(['frames', encodeFrames(b.frames, steps(b.meta.stats, b.frames.length), T, q)]); counts.frames = b.frames.length; }
+  if (b.freeFrames) { sections.push(['freeFrames', encodeFrames(b.freeFrames, steps(b.meta.freeStats, b.freeFrames.length), T, q)]); counts.freeFrames = b.freeFrames.length; }
+  if (b.skullPos) sections.push(['skullPos', shuffle(u8(b.skullPos), 2)]);
+  if (b.skullTri) sections.push(['skullTri', shuffle(u8(deltaTri(b.skullTri)), 4)]);
+  const header = { ...b.meta, ...counts, sections: sections.map(([name, d]) => ({ name, bytes: d.length })) };
   const hb = new TextEncoder().encode(MAGIC + JSON.stringify(header) + '\n');
   const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, hb.length, true);
-  const blob = new Blob([len, hb, ...sections.map(s => s[1])]);
-  const gz = blob.stream().pipeThrough(new CompressionStream('gzip'));
+  const gz = new Blob([len, hb, ...sections.map(s => s[1])]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(gz).arrayBuffer());
 }
 
@@ -62,17 +86,14 @@ export async function unpackBundle(arrayBuffer) {
   let off = 4 + hl;
   const sec = {};
   for (const s of meta.sections) { sec[s.name] = raw.slice(off, off + s.bytes); off += s.bytes; }
-  const nV = meta.nV, K = meta.frames;
-  const fr = new Int16Array(unshuffle(sec.frames, 2).buffer);
-  const frames = [fr.subarray(0, nV * 3)];
-  for (let k = 1; k < K; k++) { const a = frames[k - 1], c = fr.subarray(k * nV * 3, (k + 1) * nV * 3); for (let i = 0; i < c.length; i++) c[i] += a[i]; frames.push(c); }
-  const curv8 = new Int8Array(sec.curv.buffer);
-  const curv = new Float32Array(curv8.length); for (let i = 0; i < curv.length; i++) curv[i] = curv8[i] / 127;
-  return {
-    meta, frames, curv,
-    brainTri: undeltaTri(new Int32Array(unshuffle(sec.brainTri, 4).buffer)),
-    skullPos: new Int16Array(unshuffle(sec.skullPos, 2).buffer),
-    skullTri: undeltaTri(new Int32Array(unshuffle(sec.skullTri, 4).buffer)),
-  };
+  const out = { meta }, q = (meta.codec && meta.codec.q) || 1;
+  const steps = (st, K) => (st && st.length === K) ? st.map(x => x.iter) : Array.from({ length: K }, (_, k) => k);
+  if (sec.frames) out.frames = decodeFrames(sec.frames, meta.frames, steps(meta.stats, meta.frames), q);
+  if (sec.freeFrames) out.freeFrames = decodeFrames(sec.freeFrames, meta.freeFrames, steps(meta.freeStats, meta.freeFrames), q);
+  if (sec.curv) { const c8 = new Int8Array(sec.curv.buffer); out.curv = new Float32Array(c8.length); for (let i = 0; i < c8.length; i++) out.curv[i] = c8[i] / 127; }
+  if (sec.brainTri) out.brainTri = undeltaTri(new Int32Array(unshuffle(sec.brainTri, 4).buffer));
+  if (sec.skullPos) out.skullPos = new Int16Array(unshuffle(sec.skullPos, 2).buffer);
+  if (sec.skullTri) out.skullTri = undeltaTri(new Int32Array(unshuffle(sec.skullTri, 4).buffer));
+  return out;
 }
 export { quantiser };

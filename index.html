@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Bulge</title>
-<meta name="description" content="Inflate a brain without taking it out of its skull first.">
+<meta name="description" content="Inflate a brain without taking it out of its skull first. It leaves through the eye sockets.">
 <meta name="theme-color" content="#0b0c0e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='14' r='11' fill='%23e9dfc8'/%3E%3Ccircle cx='16' cy='25' r='6' fill='%23ff8f9c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
@@ -24,8 +24,8 @@
 <section class="dock" id="dock">
   <div class="readouts">
     <div><b id="rVol">–</b><span>enclosed volume</span></div>
-    <div><b id="rOut">–</b><span>of cortex outside the skull</span></div>
-    <div><b id="rArea">–</b><span>surface area</span></div>
+    <div><b id="rOut">–</b><span id="rOutLabel">of cortex outside the skull</span></div>
+    <div><b id="rArea">–</b><span id="rAreaLabel">surface area</span></div>
   </div>
   <div class="pump">
     <button id="play" type="button" aria-label="Play the inflation"><svg viewBox="0 0 24 24" width="22" height="22"><path id="playIcon" d="M7 4l14 8-14 8z" fill="currentColor"/></svg></button>
@@ -114,16 +114,17 @@
   <div class="card wide">
     <button class="x" id="aboutClose" type="button" aria-label="Close">×</button>
     <h2>What you’re looking at</h2>
-    <p>Inflated brains in fMRI figures have always been skull-stripped first. This one wasn’t. The cortex is blown up like a balloon while its own skull, rendered from the same T1, stays rigid. It fills the cranial cavity, then leaves through whatever openings the scan shows.</p>
+    <p>Inflated brains in fMRI figures have always been skull-stripped first. This one wasn’t. The cortex is inflated while its own skull, rendered from the same T1, stays rigid. It unfolds against the bone, and everything that does not fit leaves through the skull’s openings: both eye sockets, the nose, the foramen magnum.</p>
     <h3>How</h3>
     <ul>
-      <li><b>Brain and skull</b> come from intensity and morphology alone: no atlas, no network. A T1 cannot tell bone from air, so sinuses are solid, and anything dark and attached to the braincase counts as skull.</li>
-      <li><b>The cortex</b> is the grey-matter/CSF boundary, grown from a single voxel so that it has the topology of a sphere (Euler characteristic 2) and can unfold without tearing.</li>
-      <li><b>Inflation</b> is pressure plus surface tension, with the skull as a hard wall. It is a rubber balloon, not an area-preserving flattening: where the surface escapes, it stretches, and the sulcal pattern fades as it thins.</li>
-      <li>The slider ends when the surface holds three times its folded volume, about what an unfolded cortex needs.</li>
+      <li><b>Brain and skull</b> come from intensity and morphology alone: no atlas, no network. A T1 cannot tell bone from air, so sinuses are solid.</li>
+      <li><b>The exits are carved.</b> A 1&nbsp;mm T1 does not resolve the optic canals or the cribriform plate, so the braincase is sealed all round and then opened where anatomy says: into each orbit (found from the eyeballs), down through the nasal cavity, and at the foramen magnum, with the spine taken away below it.</li>
+      <li><b>The cortex</b> is the grey-matter/CSF boundary, grown from a single voxel so that it has the topology of a sphere and can unfold without tearing.</li>
+      <li><b>Inflation keeps area.</b> The surface is only allowed to grow back to its folded area, and cortex crowded against the bone slides along the surface toward the exits, so what comes out of an eye socket is cortex at its own scale, not a stretched patch. The area readout dips while the sulci close up and returns to 100% at the end.</li>
+      <li><b>No skull</b> is a different run, not the same one with the bone hidden: the brain inflates with nothing in its way, smoothing at constant area the way FreeSurfer does.</li>
     </ul>
     <h3>The demo head</h3>
-    <p><code>chris_t1.nii.gz</code> from the <a href="https://github.com/niivue/niivue-demo-images" target="_blank" rel="noopener">NiiVue demo images</a>, acquired by Chris Rorden at the McCausland Center for Brain Imaging and shared under CC&nbsp;BY-NC&nbsp;4.0. Its field of view stops just below the cerebellum, so the skull does too.</p>
+    <p><b>MRHead</b>, the de-identified full-head MR sample that ships with <a href="https://www.slicer.org/" target="_blank" rel="noopener">3D Slicer</a>, used under the Slicer License. 1&nbsp;×&nbsp;1&nbsp;×&nbsp;1.3&nbsp;mm, face and jaw included.</p>
     <p class="fine" id="aboutStats"></p>
     <div class="actions">
       <button class="ghost" id="saveBulge" type="button">Save this as a .bulge file</button>
