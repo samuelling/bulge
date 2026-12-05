@@ -51,8 +51,9 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
    close to evenly over it. Area is measured on the envelope, with fold-overs counted once.
 6. **Inflation with no skull** (`inflateFree`). Laplacian smoothing, rescaled about the
    centroid after every step so the total area never changes.
-7. **Viewer** (`viewer.js`, three.js). Keyframes are interpolated on the slider. Colour is the
-   classic two-tone curvature map, taken from the folded surface.
+7. **Viewer** (`viewer.js`, three.js). Keyframes are interpolated on the slider. The light/dark
+   pattern is the folded surface's curvature (gyri light, sulci dark), drawn either in tissue
+   colours (living cortex in a dry-bone skull, the default) or as the grey two-tone map.
 
 ## What it is not
 
@@ -82,6 +83,6 @@ Any dial from the workshop can be passed as `key=value`. A `.bulge` file can be 
 the same picker as a T1, and saved from the About panel.
 
 URL parameters: `t` (0 to 1), `skull` (`glass`, `bone`, `cut`, `off`), `view` (`three`,
-`front`, `left`, `below`), `play=1`.
+`front`, `left`, `below`), `shade` (`natural`, `map`), `play=1`.
 
 three.js is vendored under `vendor/` (MIT).

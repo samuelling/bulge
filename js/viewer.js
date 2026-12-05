@@ -13,7 +13,7 @@ void main() {
 }`;
 const BRAIN_FS = `
 precision highp float;
-uniform vec3 uGyr; uniform vec3 uSulc; uniform float uEdge;
+uniform vec3 uGyr; uniform vec3 uSulc; uniform vec3 uShadow; uniform float uEdge; uniform float uWet;
 varying vec3 vN; varying vec3 vP; varying float vC; varying float vT;
 void main() {
   vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
@@ -22,15 +22,16 @@ void main() {
   // where the sheet is stretched thin the pattern fades, like print on a balloon
   float thin = clamp(vT, 0.0, 1.0);
   vec3 base = mix(uSulc, uGyr, mix(g, 0.5 + 0.5 * g, thin * 0.9));
-  base = mix(base, base * vec3(1.05, 0.99, 0.97), thin);
   vec3 L1 = normalize(vec3(0.45, 0.65, 0.62)), L2 = normalize(vec3(-0.7, -0.1, 0.5));
   float key = max(dot(N, L1), 0.0), fill = max(dot(N, L2), 0.0);
   float hemi = 0.5 + 0.5 * N.y;
-  vec3 col = base * (0.20 + 0.62 * key + 0.22 * fill + 0.16 * hemi);
-  float spec = pow(max(dot(N, normalize(L1 + V)), 0.0), 48.0);
+  float lit = 0.20 + 0.62 * key + 0.22 * fill + 0.16 * hemi;
+  // shade toward the tissue's own shadow colour instead of toward black
+  vec3 col = mix(uShadow, base, clamp(lit, 0.0, 1.0)) * (1.0 + max(lit - 1.0, 0.0));
+  float spec = pow(max(dot(N, normalize(L1 + V)), 0.0), 48.0) + 0.5 * pow(max(dot(N, normalize(L2 + V)), 0.0), 30.0);
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  col += vec3(1.0, 0.96, 0.92) * spec * (0.22 + 0.3 * thin) + base * rim * 0.18;
-  gl_FragColor = vec4(pow(col, vec3(0.9)), 1.0);
+  col += vec3(1.0, 0.97, 0.94) * spec * (uWet + 0.3 * thin) + base * rim * 0.14;
+  gl_FragColor = vec4(pow(col, vec3(0.92)), 1.0);
 }`;
 const SKULL_VS = `
 varying vec3 vN; varying vec3 vP; varying float vNear;
@@ -43,7 +44,7 @@ void main() {
 }`;
 const SKULL_FS = `
 precision highp float;
-uniform vec3 uBone; uniform float uGlass; uniform float uCut; uniform float uCutDepth;
+uniform vec3 uBone; uniform vec3 uBoneShadow; uniform float uGlass; uniform float uCut; uniform float uCutDepth;
 varying vec3 vN; varying vec3 vP; varying float vNear;
 void main() {
   if (uCut > 0.5 && vNear > uCutDepth) discard;
@@ -57,9 +58,11 @@ void main() {
   } else {
     vec3 L1 = normalize(vec3(0.45, 0.65, 0.62)), L2 = normalize(vec3(-0.7, -0.1, 0.5));
     float key = max(dot(N, L1), 0.0), fill = max(dot(N, L2), 0.0);
-    vec3 col = uBone * (0.22 + 0.6 * key + 0.2 * fill + 0.12 * (0.5 + 0.5 * N.y));
-    if (!gl_FrontFacing) col *= 0.7;
-    col += pow(max(dot(N, normalize(L1 + V)), 0.0), 24.0) * 0.08;
+    float lit = 0.30 + 0.58 * key + 0.22 * fill + 0.14 * (0.5 + 0.5 * N.y);
+    if (!gl_FrontFacing) lit *= 0.72;
+    // dry bone: cream where the light falls, a warmer tan in the hollows
+    vec3 col = mix(uBoneShadow, uBone, clamp(lit, 0.0, 1.0)) * (1.0 + 0.6 * max(lit - 1.0, 0.0));
+    col += pow(max(dot(N, normalize(L1 + V)), 0.0), 20.0) * 0.05;
     gl_FragColor = vec4(col, 1.0);
   }
 }`;
@@ -138,8 +141,9 @@ export class Viewer {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2000);
     this.brainMat = new THREE.ShaderMaterial({
       vertexShader: BRAIN_VS, fragmentShader: BRAIN_FS,
-      uniforms: { uGyr: { value: new THREE.Color(0xd9cfc6) }, uSulc: { value: new THREE.Color(0x6a6462) }, uEdge: { value: 0.12 } },
+      uniforms: { uGyr: { value: new THREE.Color() }, uSulc: { value: new THREE.Color() }, uShadow: { value: new THREE.Color() }, uEdge: { value: 0.12 }, uWet: { value: 0.3 } },
     });
+    this.setShade(this.shade || 'natural');
     this.brain = new THREE.Mesh(g, this.brainMat); this.brain.frustumCulled = false;
     this.scene.add(this.brain);
 
@@ -154,7 +158,7 @@ export class Viewer {
     sg.computeVertexNormals();
     this.skullMat = new THREE.ShaderMaterial({
       vertexShader: SKULL_VS, fragmentShader: SKULL_FS, side: THREE.DoubleSide,
-      uniforms: { uBone: { value: new THREE.Color(0xe9dfc8) }, uGlass: { value: 1 }, uCut: { value: 0 }, uCutDepth: { value: this.skullR * 0.32 } },
+      uniforms: { uBone: { value: new THREE.Color(0xefe7d6) }, uBoneShadow: { value: new THREE.Color(0x6f5f47) }, uGlass: { value: 1 }, uCut: { value: 0 }, uCutDepth: { value: this.skullR * 0.32 } },
     });
     this.skull = new THREE.Mesh(sg, this.skullMat); this.skull.renderOrder = 2;
     this.scene.add(this.skull);
@@ -265,11 +269,14 @@ export class Viewer {
     m.needsUpdate = true;
     this.dirty = true;
   }
+  // 'natural': living cortex, pink-grey on the gyral crowns and a deeper, redder tone down the sulci,
+  // wet. 'map': the grey two-tone curvature map used on inflated surfaces in papers.
   setShade(mode) {
+    this.shade = mode === 'map' ? 'map' : 'natural';
     if (!this.brainMat) return;
     const u = this.brainMat.uniforms;
-    if (mode === 'flesh') { u.uGyr.value.set(0xe7b3a6); u.uSulc.value.set(0x9a5a55); }
-    else { u.uGyr.value.set(0xd9cfc6); u.uSulc.value.set(0x6a6462); }
+    if (this.shade === 'map') { u.uGyr.value.set(0xd9d4cf); u.uSulc.value.set(0x67625f); u.uShadow.value.set(0x121212); u.uWet.value = 0.2; }
+    else { u.uGyr.value.set(0xe8c9bf); u.uSulc.value.set(0xb7867f); u.uShadow.value.set(0x4b2b27); u.uWet.value = 0.34; }
     this.dirty = true;
   }
   setView(name) {

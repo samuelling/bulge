@@ -64,7 +64,7 @@ function segmented(id, fn) {
   const el = $(id);
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (id === 'skullSeg') el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    if (id !== 'viewSeg') el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     fn(b.dataset.v);
   });
 }
@@ -94,6 +94,7 @@ async function setSkull(v) {
   window.freeReady = viewer.has('free');
 }
 segmented('viewSeg', (v) => { viewer.zoomTouched = false; viewer.setView(v); });
+segmented('shadeSeg', (v) => viewer.setShade(v));
 
 function setWho() { $('whoName').textContent = S.name; $('whoSub').textContent = S.sub; }
 function setBusy(b) { S.busy = b; $('dock').classList.toggle('busy', b); if (b) stopPlay(); }
@@ -150,7 +151,7 @@ async function loadDemo() {
 function applyParams() {
   if (P.get('skull')) { $('skullSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === P.get('skull'))); setSkull(P.get('skull')); }
   if (P.get('view')) viewer.setView(P.get('view'));
-  if (P.get('shade')) viewer.setShade(P.get('shade'));
+  if (P.get('shade')) { viewer.setShade(P.get('shade')); $('shadeSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === viewer.shade)); }
   if (P.get('t')) setT(+P.get('t'));
   if (P.get('play')) startPlay();
 }
