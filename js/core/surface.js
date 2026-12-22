@@ -1,5 +1,5 @@
 // Brain and skull surfaces from the segmentation.
-import { edtSq, blur, fillHoles, largestComponent } from './volume.js';
+import { edtSq, blur, fillHoles, largestComponent, dilate, erode } from './volume.js';
 import { growBall } from './topo.js';
 import { marchingCubes } from './mc.js';
 import { adjacency, largestPiece, taubin, eulerCharacteristic, areaVolume, curvature } from './mesh.js';
@@ -7,6 +7,7 @@ import { adjacency, largestPiece, taubin, eulerCharacteristic, areaVolume, curva
 export const SURF_DEFAULTS = {
   surfMm: 1.4,         // grid spacing for the brain surface (smaller = more folds, more vertices, more time)
   sulcus: 0.62,        // 0 = threshold at CSF, 1 = at grey matter; higher opens the sulci wider
+  areaCap: 1,          // see brainSurface; 0 turns it off
   deepFillMm: 22,      // everything deeper than this under the hull is solid (ventricles, deep nuclei)
   skullMm: 1.6,        // grid spacing for the displayed skull
 };
@@ -34,8 +35,39 @@ function downsample(F, dims, s) {
   return { data: out, dims: m };
 }
 
+// Veins crossing from the cortex to the dura come out as threads that inflate into horns. A thread is a
+// piece too thin to survive a one-voxel erosion that is long for how little there is of it; the thin
+// blades of narrow gyri are just as thin but have breadth, and stay.
+function dropThreads(m, dims, vox) {
+  const [nx, ny, nz] = dims, nxy = nx * ny, n = m.length, fat = dilate(erode(m, dims, 1), dims, 1.8), rest = new Uint8Array(n), st = new Int32Array(n);
+  for (let i = 0; i < n; i++) rest[i] = m[i] && !fat[i] ? 1 : 0;
+  for (let s = 0; s < n; s++) {
+    if (!rest[s]) continue;
+    let h = 0, t = 0; st[t++] = s; rest[s] = 0; const lo = [1e9, 1e9, 1e9], hi = [-1, -1, -1];
+    while (h < t) {
+      const i = st[h++], x = i % nx, y = ((i / nx) | 0) % ny, z = (i / nxy) | 0;
+      if (x < lo[0]) lo[0] = x; if (y < lo[1]) lo[1] = y; if (z < lo[2]) lo[2] = z; if (x > hi[0]) hi[0] = x; if (y > hi[1]) hi[1] = y; if (z > hi[2]) hi[2] = z;
+      for (let c = -1; c <= 1; c++) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const X = x + a, Y = y + b, Z = z + c; if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue; const j = X + nx * Y + nxy * Z; if (rest[j]) { rest[j] = 0; st[t++] = j; } }
+    }
+    const len = Math.hypot(hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1);
+    if (len * vox > 6 && t / len < 3.2) for (let k = 0; k < t; k++) m[st[k]] = 0;
+  }
+}
+
+// A sharp scan resolves sulci so deep that the brain has far more surface than the inflation can work out
+// through a few holes, and it knots up inside. So the sulci are cut only as deep as keeps the folded area
+// within `areaCap` of what goes with the size of the cavity.
 export function brainSurface(seg, userOpts = {}, progress = () => {}) {
   const o = { ...SURF_DEFAULTS, ...userOpts };
+  const cap = o.areaCap * 1000 * Math.pow(seg.stats.cavityMl, 2 / 3);
+  let m;
+  for (let su = o.sulcus; ; su -= 0.07) {
+    m = traceCortex(seg, { ...o, sulcus: su }, progress); m.sulcus = su;
+    if (!(o.areaCap > 0) || m.area <= cap || su < 0.2) return m;
+  }
+}
+
+function traceCortex(seg, o, progress) {
   const { I, dims, vox, brain, hull, tissue } = seg;
   const n = I.length;
   const iso = tissue.CSF + o.sulcus * (tissue.GM - tissue.CSF);
@@ -61,6 +93,8 @@ export function brainSurface(seg, userOpts = {}, progress = () => {}) {
   let cand = new Uint8Array(gn);
   for (let i = 0; i < gn; i++) cand[i] = G[i] > iso ? 1 : 0;
   cand = fillHoles(largestComponent(cand, gd).mask, gd);
+  dropThreads(cand, gd, o.surfMm);
+  cand = largestComponent(cand, gd).mask;
   const dist = edtSq(cand, gd, true);
   const prio = new Uint8Array(gn);
   let seed = 0, best = -1;
@@ -107,6 +141,16 @@ export function skullSurface(seg, userOpts = {}, progress = () => {}) {
   for (let i = 0; i < mesh.pos.length; i++) mesh.pos[i] *= o.skullMm;
   const adj = adjacency(mesh.tri, mesh.pos.length / 3);
   taubin(mesh.pos, adj, 8);
+  // the braincase gets far more smoothing than the face: at 1 mm its gentle curves come out in terraces
+  if (seg.fm) {
+    const nV = mesh.pos.length / 3, w = new Float32Array(nV), p = mesh.pos, t = new Float32Array(p.length), { start, nbr } = adj, z0 = (seg.fm[2] + 45) * vox, z1 = z0 + 20;
+    for (let i = 0; i < nV; i++) w[i] = Math.max(0, Math.min(1, (p[3 * i + 2] - z0) / (z1 - z0)));
+    for (let it = 0; it < 90; it++) {
+      const f = it % 2 ? -0.505 : 0.5;
+      for (let i = 0; i < nV; i++) { const o = 3 * i; if (!w[i]) { t[o] = p[o]; t[o + 1] = p[o + 1]; t[o + 2] = p[o + 2]; continue; } let x = 0, y = 0, z = 0; for (let k = start[i]; k < start[i + 1]; k++) { const j = 3 * nbr[k]; x += p[j]; y += p[j + 1]; z += p[j + 2]; } const d = 1 / (start[i + 1] - start[i] || 1), g = f * w[i]; t[o] = p[o] + g * (x * d - p[o]); t[o + 1] = p[o + 1] + g * (y * d - p[o + 1]); t[o + 2] = p[o + 2] + g * (z * d - p[o + 2]); }
+      p.set(t);
+    }
+  }
   return { pos: mesh.pos, tri: mesh.tri };
 }
 
@@ -131,4 +175,11 @@ export function hullDepth(seg) {
   const d = edtSq(hull, dims, true), out = new Uint8Array(hull.length);
   for (let i = 0; i < out.length; i++) if (hull[i]) { const v = Math.sqrt(d[i]) * vox * 4; out[i] = v > 255 ? 255 : v; }
   return { data: out, dims, vox, scale: 4 };
+}
+
+// Area of the inside of the braincase, mm2: all that the cortex left inside can cover once it is flat.
+export function wallArea(seg) {
+  const F = downsample(blur(seg.cavity, seg.dims, 2), seg.dims, 3 / seg.vox), m = marchingCubes(F.data, F.dims, 0.5);
+  for (let i = 0; i < m.pos.length; i++) m.pos[i] *= 3;
+  return areaVolume(m.pos, m.tri).area;
 }

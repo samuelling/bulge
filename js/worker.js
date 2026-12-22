@@ -58,7 +58,7 @@ onmessage = async (e) => {
       const r = build(seg, m.opts || {}, progress, (head, seq, frame, stat, k) => {
         if (!sentHead) {
           sentHead = true;
-          postMessage({ type: 'head', head: { quant: head.quant, centre: head.centre, brainTri: head.brainTri, curv: head.curv, skullPos: head.skullPos, skullTri: head.skullTri, euler: head.euler, brainMl: head.brainMl, cavityMl: head.cavityMl } });
+          postMessage({ type: 'head', head: { quant: head.quant, centre: head.centre, brainTri: head.brainTri, curv: head.curv, skullPos: head.skullPos, skullTri: head.skullTri, exitsAt: head.exitsAt, euler: head.euler, brainMl: head.brainMl, cavityMl: head.cavityMl } });
         }
         postMessage({ type: 'frame', seq, frame, stat, k });
       });

@@ -7,7 +7,10 @@
 NRRD to NIfTI with its geometry unchanged; the voxels are untouched.
 
 `mrhead.bulge` (skull, cortex, and the inflation inside the skull) and `mrhead.free.bulge`
-(the inflation with no skull) are derived from it by
+(the inflation with no skull) are derived from it by the first line below, and
+`mrhead.faceless.bulge` (the same head with its face torn off) by the second:
 
     node tools/precompute.mjs demo/mrhead.nii.gz demo/mrhead.bulge surfMm=1.5 \
+      "meta.label=Demo: MRHead" "meta.credit=MRHead · 3D Slicer sample data · Slicer License"
+    node tools/precompute.mjs demo/mrhead.nii.gz demo/mrhead.faceless.bulge surfMm=1.5 deface=1 \
       "meta.label=Demo: MRHead" "meta.credit=MRHead · 3D Slicer sample data · Slicer License"

@@ -4,7 +4,7 @@ import { DEFAULTS } from './core/pipeline.js';
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
-const DEMO = { bundle: 'demo/mrhead.bulge', free: 'demo/mrhead.free.bulge', t1: 'demo/mrhead.nii.gz', name: 'mrhead.nii.gz', label: 'Demo: MRHead', sub: '3D Slicer’s full-head sample · tap for details', credit: 'MRHead · 3D Slicer sample data · Slicer License' };
+const DEMO = { bundle: 'demo/mrhead.bulge', torn: 'demo/mrhead.faceless.bulge', free: 'demo/mrhead.free.bulge', t1: 'demo/mrhead.nii.gz', name: 'mrhead.nii.gz', label: 'Demo: MRHead', sub: '3D Slicer’s full-head sample · tap for details', credit: 'MRHead · 3D Slicer sample data · Slicer License' };
 
 const viewer = new Viewer($('gl'));
 window.viewer = viewer;
@@ -13,7 +13,7 @@ const S = {
   source: 'demo',        // 'demo' | 'own' | 'file'
   name: DEMO.label, sub: '',
   head: null, frames: [], stats: [], freeFrames: [], freeStats: [], meta: {},
-  opts: {}, busy: false, workerHasVolume: false, playing: false, t: 0, skull: 'glass',
+  opts: {}, busy: false, workerHasVolume: false, playing: false, t: 0, skull: 'bone',
 };
 
 // ---------- readouts, slider, wordmark ----------
@@ -48,7 +48,7 @@ function startPlay() {
   $('playIcon').setAttribute('d', 'M6 4h4v16H6zM14 4h4v16h-4z');
   $('play').setAttribute('aria-label', 'Pause');
   let last = performance.now();
-  const dur = 11000;
+  const dur = 13000;
   const step = (now) => {
     if (!S.playing) return;
     const dt = Math.min(100, now - last); last = now;
@@ -75,7 +75,7 @@ let freeLoading = null;
 async function setSkull(v) {
   S.skull = v;
   viewer.setSkullMode(v);
-  if (v !== 'off') { viewer.setSequence('skull'); setT(S.t); return; }
+  if (v !== 'off') { viewer.setSequence('skull'); setMark(); setT(S.t); return; }
   if (!viewer.has('free') && S.source === 'demo' && !S.busy) {
     if (!freeLoading) {
       freeLoading = (async () => {
@@ -90,19 +90,40 @@ async function setSkull(v) {
     await freeLoading;
   }
   if (S.skull === 'off' && viewer.has('free')) viewer.setSequence('free');
-  setT(S.t);
+  setMark(); setT(S.t);
   window.freeReady = viewer.has('free');
 }
+// The demo again with its face torn off. Only for the demo: on your own scan it is a workshop dial.
+let facing = 'face';
+segmented('faceSeg', async (v) => {
+  if (v === facing || S.busy) return;
+  const t = S.t, was = facing; facing = v; stopPlay();
+  $('whoSub').textContent = v === 'torn' ? 'tearing the face off…' : 'putting the face back…';
+  try {
+    const buf = await fetchWithProgress(v === 'torn' ? DEMO.torn : DEMO.bundle, () => {});
+    if (facing !== v || S.source !== 'demo' || S.busy) return;
+    await loadBundleBuffer(buf, DEMO.label, v === 'torn' ? 'face torn off · tap for details' : DEMO.sub);
+    await setSkull(S.skull); setT(t);
+  } catch (e) { console.error(e); facing = was; setWho(); showFace(); }
+  window.faced = v;
+});
+function showFace() { $('faceSeg').hidden = S.source !== 'demo'; $('faceSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === facing)); }
 segmented('viewSeg', (v) => { viewer.zoomTouched = false; viewer.setView(v); });
 segmented('shadeSeg', (v) => viewer.setShade(v));
 
 function setWho() { $('whoName').textContent = S.name; $('whoSub').textContent = S.sub; }
-function setBusy(b) { S.busy = b; $('dock').classList.toggle('busy', b); if (b) stopPlay(); }
+function setBusy(b) { S.busy = b; if (b) setMark(); $('dock').classList.toggle('busy', b); if (b) stopPlay(); }
 
 // ---------- showing a subject ----------
 function showSubject(head) {
   S.head = head; S.frames = []; S.stats = []; S.freeFrames = []; S.freeStats = [];
   viewer.setSubject(head);
+}
+// mark where the area-preserving part of the run ends and the overinflation begins
+function setMark() {
+  const st = S.stats, k = st.findIndex(s => s.over), on = k > 0 && viewer.active === 'skull' && !S.busy;
+  $('tick').hidden = $('same').hidden = !on; $('endLabel').innerHTML = on ? 'over<i>inflated</i>' : 'inflated';
+  if (on) document.documentElement.style.setProperty('--mark', ((k - 1) / (st.length - 1)).toFixed(4));
 }
 function pushFrame(frame, stat, which = 'skull') {
   if (which === 'free') { S.freeFrames.push(frame); S.freeStats.push(stat); } else { S.frames.push(frame); S.stats.push(stat); }
@@ -111,14 +132,14 @@ function pushFrame(frame, stat, which = 'skull') {
 
 async function loadBundleBuffer(buf, label, sub) {
   const b = await unpackBundle(buf);
-  showSubject({ quant: b.meta.quant, centre: b.meta.centre, brainTri: b.brainTri, curv: b.curv, skullPos: b.skullPos, skullTri: b.skullTri });
+  showSubject({ quant: b.meta.quant, centre: b.meta.centre, brainTri: b.brainTri, curv: b.curv, skullPos: b.skullPos, skullTri: b.skullTri, exitsAt: b.meta.exitsAt });
   b.frames.forEach((f, k) => pushFrame(f, b.meta.stats[k]));
   if (b.freeFrames) b.freeFrames.forEach((f, k) => pushFrame(f, b.meta.freeStats[k], 'free'));
   S.meta = b.meta;
   if (S.skull === 'off' && viewer.has('free')) viewer.setSequence('free');
   S.name = label || b.meta.label || 'Saved bulge'; S.sub = sub ?? (b.meta.credit || '');
   setWho(); aboutStats();
-  setT(0);
+  setT(0); viewer.grow(); setMark();
 }
 
 async function fetchWithProgress(url, onP) {
@@ -152,8 +173,10 @@ function applyParams() {
   if (P.get('skull')) { $('skullSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === P.get('skull'))); setSkull(P.get('skull')); }
   if (P.get('view')) viewer.setView(P.get('view'));
   if (P.get('shade')) { viewer.setShade(P.get('shade')); $('shadeSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === viewer.shade)); }
+  if (P.get('fx')) { viewer.lockFx = true; viewer.fx = +P.get('fx'); }
+  if (P.get('still')) viewer.throb = false;
   if (P.get('t')) setT(+P.get('t'));
-  if (P.get('play')) startPlay();
+  if (P.get('play') || (!location.search && !viewer.still)) setTimeout(() => { if (S.t === 0 && !S.busy && $('flow').hidden && $('about').hidden) startPlay(); }, 1100);
 }
 
 // ---------- worker ----------
@@ -197,7 +220,7 @@ function onWorker(e) {
     $('s3title').textContent = 'Inflating';
   } else if (m.type === 'frame') {
     pushFrame(m.frame, m.stat, m.seq);
-    const maxF = (S.opts.maxFrames || DEFAULTS.maxFrames), maxFree = (S.opts.freeFrames || DEFAULTS.freeFrames);
+    const maxF = (S.opts.maxFrames || DEFAULTS.maxFrames) + DEFAULTS.overFrames, maxFree = (S.opts.freeFrames || DEFAULTS.freeFrames);
     if (m.seq === 'free') {
       $('s3title').textContent = 'And once more with no skull';
       $('flowBar').style.width = Math.round(92 + 8 * Math.min(1, S.freeFrames.length / maxFree)) + '%';
@@ -212,9 +235,9 @@ function onWorker(e) {
     S.meta.stats = S.stats; S.meta.area0 = m.area0; S.meta.volume0 = m.volume0; S.meta.exits = m.exits;
     setBusy(false); aboutStats();
     $('flow').hidden = true;
-    S.source = S.pendingSource || 'own';
+    S.source = S.pendingSource || 'own'; facing = 'face'; showFace();
     if (S.skull === 'off') viewer.setSequence('free');
-    setT(0); startPlay();
+    setT(0); viewer.grow(); setMark(); startPlay();
     window.done = true;
   } else if (m.type === 'error') {
     flowError(m.message);
@@ -246,7 +269,7 @@ async function takeFile(file) {
   if (!file) return;
   const buf = await file.arrayBuffer();
   if (file.name.toLowerCase().endsWith('.bulge')) {
-    try { await loadBundleBuffer(buf, file.name.replace(/\.bulge$/i, ''), 'opened from a .bulge file'); S.source = 'file'; killWorker(); $('flow').hidden = true; startPlay(); }
+    try { await loadBundleBuffer(buf, file.name.replace(/\.bulge$/i, ''), 'opened from a .bulge file'); S.source = 'file'; showFace(); killWorker(); $('flow').hidden = true; startPlay(); }
     catch (e) { flowError(e.message || String(e)); }
     return;
   }
@@ -283,22 +306,33 @@ const DIALS = [
   ['boneCloseMm', 'Bone sealing', 'Gaps in bone narrower than twice this are closed. Lower it for a leakier skull.', 0, 4, 0.2],
   ['skinMm', 'Skin depth', 'Nothing closer than this to the skin counts as bone.', 1, 6, 0.5],
   ['sealVault', 'Seal the braincase', '2: a shell all round, so the carved exits are the only ways out. 1: top and sides only, the skull base leaks where the scan says. 0: trust the scan everywhere.', 0, 2, 1],
-  ['exits', 'Carve the exits', '1 opens the foramen magnum, both orbits and the nose from landmarks found in the scan.', 0, 1, 1],
+  ['exits', 'Carve the exits', '1 opens the foramen magnum, both orbits, the nose and the ears from landmarks found in the scan.', 0, 1, 1],
   ['orbitMm', 'Orbit passage', 'mm radius of the way from the cavity into each eye socket.', 3, 10, 0.5],
   ['noseMm', 'Nose passage', 'mm radius of the way down through the nasal cavity.', 3, 10, 0.5],
+  ['deface', 'Tear the face off', '1 shears the face from an intact skull, as defacing does to a scan. The eyes go with it.', 0, 1, 1],
+  ['earMm', 'Ear passage', 'mm radius of the way out through each ear canal. 0 leaves the ears shut.', 0, 9, 0.5],
+  ['evenShading', 'Even out shading', '1 corrects the coil’s bright and dim zones before anything else reads the scan.', 0, 1, 1],
+  ['boneStrict', 'Bone threshold', 'How dark counts as bone: 0 as dark as fluid, 0.5 halfway to grey matter.', 0, 0.5, 0.05],
+  ['faceCloseMm', 'Face mending', 'Holes in the facial bones narrower than twice this are filled.', 0, 6, 0.4],
+  ['vaultSmoothMm', 'Vault smoothing', 'mm of smoothing on the braincase. The face is left alone.', 0, 8, 0.5],
   ['Cortex'],
   ['surfMm', 'Mesh spacing', 'mm. Finer keeps more sulci and costs more time and memory.', 1, 2, 0.05],
   ['sulcus', 'Sulcus opening', 'Where between CSF (0) and grey matter (1) the surface is cut. Higher opens the sulci.', 0.4, 0.85, 0.01],
+  ['areaCap', 'Fold limit', 'Sulci are cut only as deep as keeps the folded area in proportion to the head. Higher keeps deeper folds, which may knot up. 0 is no limit.', 0, 1.6, 0.05],
   ['deepFillMm', 'Solid core', 'Everything deeper than this under the hull is treated as solid (ventricles, deep nuclei).', 12, 35, 1],
   ['Inflation'],
   ['push', 'Pressure', 'mm of outward push per step.', 0.1, 0.5, 0.01],
   ['tension', 'Surface tension', 'How hard the surface smooths itself.', 0.1, 0.8, 0.05],
   ['flow', 'Cortex flow', 'How eagerly crowded cortex slides toward the exits. 0 turns the sliding off, and the bulges stretch instead.', 0, 1, 0.05],
-  ['areaTarget', 'Area kept', 'The surface stops growing at this multiple of its folded area. 1 is area-preserving.', 0.7, 2, 0.05],
+  ['areaTarget', 'Area kept', 'The first part of the run ends at this multiple of the folded area. 1 is area-preserving.', 0.7, 2, 0.05],
+  ['over', 'Overinflation', 'Then the bulges swell until the surface reaches this multiple of its folded area. 1 stops at the mark.', 1, 2.4, 0.05],
+  ['round', 'Roundness', 'How hard the free bulges pull themselves round while they swell.', 0, 4, 1],
+  ['iron', 'Stiffness', 'How hard pleats are ironed out of the free bulges.', 0, 6, 1],
+  ['sag', 'Sag', 'mm per step a free bulge sinks under its own weight.', 0, 0.15, 0.005],
   ['margin', 'Bone clearance', 'mm kept between cortex and bone.', 0.5, 1.6, 0.1],
   ['freeSteps', 'No-skull smoothing', 'Steps of free inflation for the “No skull” view.', 100, 1500, 50],
 ];
-const SEG_KEYS = ['erodeMm', 'csfShellMm', 'boneCloseMm', 'skinMm', 'sealVault', 'hullCloseMm', 'neckCutMm', 'exits', 'orbitMm', 'noseMm', 'magnumMm'];
+const SEG_KEYS = ['erodeMm', 'csfShellMm', 'boneCloseMm', 'skinMm', 'sealVault', 'hullCloseMm', 'neckCutMm', 'exits', 'orbitMm', 'noseMm', 'magnumMm', 'earMm', 'deface', 'evenShading', 'boneStrict', 'boneEdgeMm', 'faceCloseMm', 'plateMm', 'vaultCloseMm', 'vaultSmoothMm'];
 let shopVals = {};
 function buildShop() {
   const box = $('dials'); box.innerHTML = '';
@@ -358,7 +392,7 @@ $('saveBulge').addEventListener('click', async () => {
   const btn = $('saveBulge'); btn.textContent = 'Packing…';
   try {
     if (S.skull !== 'off' && S.source === 'demo' && !viewer.has('free')) { const keep = S.skull; await setSkull('off'); await setSkull(keep); }
-    const meta = { label: S.name, credit: S.source === 'demo' ? DEMO.credit : '', quant: S.head.quant, centre: S.head.centre, stats: S.stats, freeStats: S.freeStats, area0: S.meta.area0, euler: S.meta.euler, brainMl: S.meta.brainMl, cavityMl: S.meta.cavityMl, exits: S.meta.exits, opts: S.meta.opts };
+    const meta = { label: S.name, credit: S.source === 'demo' ? DEMO.credit : '', quant: S.head.quant, centre: S.head.centre, stats: S.stats, freeStats: S.freeStats, area0: S.meta.area0, euler: S.meta.euler, brainMl: S.meta.brainMl, cavityMl: S.meta.cavityMl, exits: S.meta.exits, exitsAt: S.head.exitsAt, opts: S.meta.opts };
     const bytes = await packBundle({ meta, brainTri: S.head.brainTri, curv: S.head.curv, frames: S.frames, freeFrames: S.freeFrames.length ? S.freeFrames : undefined, skullPos: S.head.skullPos, skullTri: S.head.skullTri });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));

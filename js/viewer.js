@@ -1,71 +1,29 @@
-// three.js scene: an opaque brain whose vertices are morphed between keyframes, inside a skull.
+// three.js scene: a brain whose vertices are morphed between keyframes, inside a skull, with the vessels
+// and eyeballs that go along for the ride.
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/OrbitControls.js';
 
-const BRAIN_VS = `
-attribute float curv; attribute float thin;
-varying vec3 vN; varying vec3 vP; varying float vC; varying float vT;
-void main() {
-  vC = curv; vT = thin;
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vP = mv.xyz; vN = normalMatrix * normal;
-  gl_Position = projectionMatrix * mv;
-}`;
-const BRAIN_FS = `
-precision highp float;
-uniform vec3 uGyr; uniform vec3 uSulc; uniform vec3 uShadow; uniform float uEdge; uniform float uWet;
-varying vec3 vN; varying vec3 vP; varying float vC; varying float vT;
-void main() {
-  vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
-  vec3 V = normalize(-vP);
-  float g = smoothstep(-uEdge, uEdge, vC);
-  // where the sheet is stretched thin the pattern fades, like print on a balloon
-  float thin = clamp(vT, 0.0, 1.0);
-  vec3 base = mix(uSulc, uGyr, mix(g, 0.5 + 0.5 * g, thin * 0.9));
-  vec3 L1 = normalize(vec3(0.45, 0.65, 0.62)), L2 = normalize(vec3(-0.7, -0.1, 0.5));
-  float key = max(dot(N, L1), 0.0), fill = max(dot(N, L2), 0.0);
-  float hemi = 0.5 + 0.5 * N.y;
-  float lit = 0.20 + 0.62 * key + 0.22 * fill + 0.16 * hemi;
-  // shade toward the tissue's own shadow colour instead of toward black
-  vec3 col = mix(uShadow, base, clamp(lit, 0.0, 1.0)) * (1.0 + max(lit - 1.0, 0.0));
-  float spec = pow(max(dot(N, normalize(L1 + V)), 0.0), 48.0) + 0.5 * pow(max(dot(N, normalize(L2 + V)), 0.0), 30.0);
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  col += vec3(1.0, 0.97, 0.94) * spec * (uWet + 0.3 * thin) + base * rim * 0.14;
-  gl_FragColor = vec4(pow(col, vec3(0.92)), 1.0);
-}`;
-const SKULL_VS = `
-varying vec3 vN; varying vec3 vP; varying float vNear;
-void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  // how much nearer to the eye than the middle of the head: the cutaway drops the near half
-  vNear = mv.z - (viewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z;
-  vP = mv.xyz; vN = normalMatrix * normal;
-  gl_Position = projectionMatrix * mv;
-}`;
-const SKULL_FS = `
-precision highp float;
-uniform vec3 uBone; uniform vec3 uBoneShadow; uniform float uGlass; uniform float uCut; uniform float uCutDepth;
-varying vec3 vN; varying vec3 vP; varying float vNear;
-void main() {
-  if (uCut > 0.5 && vNear > uCutDepth) discard;
-  vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
-  vec3 V = normalize(-vP);
-  float ndv = abs(dot(N, V));
-  if (uGlass > 0.5) {
-    float f = pow(1.0 - ndv, 2.4);
-    float a = 0.035 + 0.5 * f;
-    gl_FragColor = vec4(uBone * a, 1.0);
-  } else {
-    vec3 L1 = normalize(vec3(0.45, 0.65, 0.62)), L2 = normalize(vec3(-0.7, -0.1, 0.5));
-    float key = max(dot(N, L1), 0.0), fill = max(dot(N, L2), 0.0);
-    float lit = 0.30 + 0.58 * key + 0.22 * fill + 0.14 * (0.5 + 0.5 * N.y);
-    if (!gl_FrontFacing) lit *= 0.72;
-    // dry bone: cream where the light falls, a warmer tan in the hollows
-    vec3 col = mix(uBoneShadow, uBone, clamp(lit, 0.0, 1.0)) * (1.0 + 0.6 * max(lit - 1.0, 0.0));
-    col += pow(max(dot(N, normalize(L1 + V)), 0.0), 20.0) * 0.05;
-    gl_FragColor = vec4(col, 1.0);
+import { growVessels, layVessels } from './vessels.js';
+import * as SH from './shaders.js';
+
+const KEY = new THREE.Vector3(-0.44, 0.66, 0.61).normalize();       // the lamp, in view space
+const EXIT_R = { 'left orbit': 17, 'right orbit': 17, nose: 12, 'foramen magnum': 17, 'left ear': 10, 'right ear': 10, face: 34 };
+
+// tileable smooth noise in a box: 8 lattice cells across 64 texels
+function noiseTexture() {
+  const N = 64, L = 8, lat = new Float32Array(L * L * L); let sd = 1234567;
+  for (let i = 0; i < lat.length; i++) { sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff; lat[i] = (sd >> 8 & 0xffff) / 65535; }
+  const at = (x, y, z) => lat[(x & 7) + 8 * ((y & 7) + 8 * (z & 7))], f = (t) => t * t * t * (t * (6 * t - 15) + 10), d = new Uint16Array(N * N * N);
+  for (let z = 0, i = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
+    const X = x / N * L, Y = y / N * L, Z = z / N * L, a = X | 0, b = Y | 0, c = Z | 0, u = f(X - a), v = f(Y - b), w = f(Z - c);
+    const m = (p, q, t) => p + (q - p) * t;
+    const n = m(m(m(at(a, b, c), at(a + 1, b, c), u), m(at(a, b + 1, c), at(a + 1, b + 1, c), u), v), m(m(at(a, b, c + 1), at(a + 1, b, c + 1), u), m(at(a, b + 1, c + 1), at(a + 1, b + 1, c + 1), u), v), w);
+    d[i] = THREE.DataUtils.toHalfFloat(Math.max(0, Math.min(1, 0.5 + (n - 0.5) * 1.15)));
   }
-}`;
+  const t = new THREE.Data3DTexture(d, N, N, N);
+  t.format = THREE.RedFormat; t.type = THREE.HalfFloatType; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
+  return t;
+}
 
 export class Viewer {
   constructor(canvas) {
@@ -83,8 +41,10 @@ export class Viewer {
     this.userZoom = 1; this.autoDist = 600; this.dir = new THREE.Vector3(-0.62, 0.76, 0.06).normalize();
     canvas.addEventListener('wheel', () => { this.zoomTouched = true; }, { passive: true });
     canvas.addEventListener('touchstart', (e) => { if (e.touches.length > 1) this.zoomTouched = true; }, { passive: true });
-    this.seq = { skull: { frames: [], stats: [], radii: [] }, free: { frames: [], stats: [], radii: [] } };
-    this.active = 'skull'; this.t = 0; this.skullMode = 'glass';
+    this.seq = { skull: { frames: [], stats: [], radii: [], mid: [], half: [] }, free: { frames: [], stats: [], radii: [], mid: [], half: [] } };
+    this.active = 'skull'; this.t = 0; this.skullMode = 'bone'; this.shade = 'natural';
+    this.still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this._passes();
     this.dirty = true;
     const loop = () => { this._raf = requestAnimationFrame(loop); this._tick(); };
     loop();
@@ -103,6 +63,64 @@ export class Viewer {
     if (this.head && this.frames.length) this.setT(this.t);
   }
 
+  // everything drawn before the picture itself: a shadow map from the lamp, and a depth image from the
+  // viewer that contact darkness is worked out from
+  _passes() {
+    const N = 1536;
+    const rt = (w, h, depth) => { const r = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: !!depth }); if (depth) { r.depthTexture = new THREE.DepthTexture(w, h); r.depthTexture.type = THREE.UnsignedIntType; r.depthTexture.minFilter = r.depthTexture.magFilter = THREE.NearestFilter; } return r; };
+    this.rtShadow = rt(N, N, true); this.rtDepth = rt(4, 4, true); this.rtAO = rt(4, 4); this.rtBlur = rt(4, 4); this.rtBlur.texture.minFilter = this.rtBlur.texture.magFilter = THREE.LinearFilter;
+    this.lamp = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+    this.u = {
+      tAO: { value: this.rtBlur.texture }, tShadow: { value: this.rtShadow.depthTexture }, tNoise: { value: noiseTexture() }, uShadowM: { value: new THREE.Matrix4() },
+      uRes: { value: new THREE.Vector2(1, 1) }, uKey: { value: KEY }, uFx: { value: 1 }, uGore: { value: 1 }, uPulse: { value: 0 },
+    };
+    this.depthMat = new THREE.ShaderMaterial({ vertexShader: SH.DEPTH_VS, fragmentShader: SH.DEPTH_FS, side: THREE.DoubleSide, uniforms: { uCut: { value: 0 }, uCutAt: { value: 0 } } });
+    this.shadowMat = new THREE.ShaderMaterial({ vertexShader: SH.SHADOW_VS, fragmentShader: SH.SHADOW_FS, side: THREE.DoubleSide, uniforms: { uCut: { value: 0 }, uPlane: { value: new THREE.Vector4() } } });
+    const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const quad = (fs, uniforms) => { const s = new THREE.Scene(), m = new THREE.Mesh(tri, new THREE.ShaderMaterial({ vertexShader: SH.QUAD_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })); m.frustumCulled = false; s.add(m); return { s, u: uniforms }; };
+    this.qAO = quad(SH.AO_FS, { tDepth: { value: this.rtDepth.depthTexture }, uInv: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() } });
+    this.qBlur = quad(SH.BLUR_FS, { tAOraw: { value: this.rtAO.texture }, tDepth: { value: this.rtDepth.depthTexture }, uPx: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2(5, 5000) } });
+    this.flatCam = new THREE.Camera(); this.fx = 2; this.slow = 0;
+  }
+  _size() {
+    const c = this.renderer.domElement, w = c.width, h = c.height, k = Math.min(0.5, 900 / Math.max(w, h));
+    const a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k));
+    this.u.uRes.value.set(w, h);
+    if (this.rtDepth.width !== a || this.rtDepth.height !== b) { for (const r of [this.rtDepth, this.rtAO, this.rtBlur]) r.setSize(a, b); }
+    this.qAO.u.uPx.value.set(1 / a, 1 / b); this.qBlur.u.uPx.value.set(1 / a, 1 / b);
+  }
+  _render(full) {
+    const R = this.renderer, cam = this.camera;
+    if (!this.brain) { R.render(this.scene, cam); return; }
+    this.u.uFx.value = this.fx > 0 ? 1 : 0;
+    if (full && this.fx > 0) {
+      this._size(); cam.updateMatrixWorld();
+      const solid = this.skull.visible && this.skullMode !== 'glass', vis = this.skull.visible, cut = this.skullMode === 'cut' ? 1 : 0;
+      this.skull.visible = solid; const ves = this.vessels && this.vessels.visible; if (this.vessels) this.vessels.visible = false;
+      const e = cam.matrixWorld.elements, back = new THREE.Vector3(e[8], e[9], e[10]);
+      // shadow map
+      const r = Math.max(this.skullR || 100, this._radiusAt(this.t)) * 1.06, L = this.lamp, dir = KEY.clone().transformDirection(cam.matrixWorld);
+      L.left = L.bottom = -r; L.right = L.top = r; L.near = 1; L.far = 4 * r; L.position.copy(dir).multiplyScalar(2 * r); L.up.set(e[4], e[5], e[6]); L.lookAt(0, 0, 0); L.updateProjectionMatrix(); L.updateMatrixWorld();
+      this.u.uShadowM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(L.projectionMatrix).multiply(L.matrixWorldInverse);
+      const cd = this.skullMat.uniforms.uCutDepth.value;
+      this.shadowMat.uniforms.uPlane.value.set(back.x, back.y, back.z, cd); this.shadowMat.uniforms.uCut.value = 0;
+      this.depthMat.uniforms.uCut.value = 0; this.depthMat.uniforms.uCutAt.value = cd - back.dot(cam.position);
+      // the cut only applies to the skull, so skull and flesh go in separately
+      const flesh = [this.brain, ...(this.eyes || [])].filter(m => m.visible), show = (on) => flesh.forEach(m => { m.visible = on; });
+      const both = (mat, target, c) => {
+        this.scene.overrideMaterial = mat; R.setRenderTarget(target); R.autoClear = true; this.skull.visible = false; mat.uniforms.uCut.value = 0; R.render(this.scene, c);
+        if (solid) { R.autoClear = false; show(false); this.skull.visible = true; mat.uniforms.uCut.value = cut; R.render(this.scene, c); show(true); R.autoClear = true; }
+      };
+      both(this.shadowMat, this.rtShadow, L); both(this.depthMat, this.rtDepth, cam);
+      this.scene.overrideMaterial = null; this.skull.visible = vis; if (this.vessels) this.vessels.visible = ves;
+      this.qAO.u.uInv.value.copy(cam.projectionMatrixInverse); this.qAO.u.uProj.value.copy(cam.projectionMatrix);
+      R.setRenderTarget(this.rtAO); R.render(this.qAO.s, this.flatCam);
+      R.setRenderTarget(this.rtBlur); R.render(this.qBlur.s, this.flatCam);
+      R.setRenderTarget(null);
+    }
+    R.render(this.scene, cam);
+  }
+
   setInsets(top, bottom) { this.insetTop = top; this.insetBottom = bottom; this.resize(); }
 
   resize() {
@@ -119,8 +137,10 @@ export class Viewer {
   }
 
   clear() {
-    for (const k of ['brain', 'skull']) if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k].material.dispose(); this[k] = null; }
-    this.seq = { skull: { frames: [], stats: [], radii: [] }, free: { frames: [], stats: [], radii: [] } };
+    for (const k of ['brain', 'skull', 'vessels']) if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k].material.dispose(); this[k] = null; }
+    for (const e of this.eyes || []) { this.scene.remove(e); e.geometry.dispose(); e.material.dispose(); }
+    this.eyes = []; this.ves = null;
+    this.seq = { skull: { frames: [], stats: [], radii: [], mid: [], half: [] }, free: { frames: [], stats: [], radii: [], mid: [], half: [] } };
     this.active = 'skull'; this.area0 = null;
   }
 
@@ -137,11 +157,13 @@ export class Viewer {
     g.setAttribute('normal', new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('curv', new THREE.BufferAttribute(head.curv, 1));
     g.setAttribute('thin', new THREE.BufferAttribute(this.thin, 1).setUsage(THREE.DynamicDrawUsage));
+    this.rest = new Float32Array(this.nV * 3); this.hasRest = false;
+    g.setAttribute('rest', new THREE.BufferAttribute(this.rest, 3));
     g.setIndex(new THREE.BufferAttribute(head.brainTri, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2000);
     this.brainMat = new THREE.ShaderMaterial({
-      vertexShader: BRAIN_VS, fragmentShader: BRAIN_FS,
-      uniforms: { uGyr: { value: new THREE.Color() }, uSulc: { value: new THREE.Color() }, uShadow: { value: new THREE.Color() }, uEdge: { value: 0.12 }, uWet: { value: 0.3 } },
+      vertexShader: SH.BRAIN_VS, fragmentShader: SH.BRAIN_FS, side: THREE.DoubleSide,
+      uniforms: { ...this.u, uGyr: { value: new THREE.Color() }, uSulc: { value: new THREE.Color() }, uEdge: { value: 0.12 } },
     });
     this.setShade(this.shade || 'natural');
     this.brain = new THREE.Mesh(g, this.brainMat); this.brain.frustumCulled = false;
@@ -152,14 +174,17 @@ export class Viewer {
     for (let i = 0; i < sp.length; i++) sp[i] = (head.skullPos[i] + 32768) * q.step + q.lo[i % 3] - c[i % 3];
     for (let i = 0; i < sp.length; i += 3) r2 = Math.max(r2, sp[i] * sp[i] + sp[i + 1] * sp[i + 1] + sp[i + 2] * sp[i + 2]);
     this.skullR = Math.sqrt(r2);
+    this.box = { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] };
+    for (let i = 0; i < sp.length; i += 3) for (let k = 0; k < 3; k++) { const v = sp[i + k]; if (v < this.box.lo[k]) this.box.lo[k] = v; if (v > this.box.hi[k]) this.box.hi[k] = v; }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
     sg.setIndex(new THREE.BufferAttribute(head.skullTri, 1));
     sg.computeVertexNormals();
     this.skullMat = new THREE.ShaderMaterial({
-      vertexShader: SKULL_VS, fragmentShader: SKULL_FS, side: THREE.DoubleSide,
-      uniforms: { uBone: { value: new THREE.Color(0xefe7d6) }, uBoneShadow: { value: new THREE.Color(0x6f5f47) }, uGlass: { value: 1 }, uCut: { value: 0 }, uCutDepth: { value: this.skullR * 0.32 } },
+      vertexShader: SH.SKULL_VS, fragmentShader: SH.SKULL_FS, side: THREE.DoubleSide,
+      uniforms: { ...this.u, uBone: { value: new THREE.Color(0xe6d8bd) }, uGlass: { value: 1 }, uCut: { value: 0 }, uCutDepth: { value: this.skullR * 0.32 }, uBlood: { value: 0 }, uExit: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uExits: { value: 0 } },
     });
+    (head.exitsAt || []).slice(0, 8).forEach((x, i) => { this.skullMat.uniforms.uExit.value[i].set(x.at[0] - c[0], x.at[1] - c[1], x.at[2] - c[2], EXIT_R[x.name] || 12); this.skullMat.uniforms.uExits.value = i + 1; });
     this.skull = new THREE.Mesh(sg, this.skullMat); this.skull.renderOrder = 2;
     this.scene.add(this.skull);
     this.setSkullMode(this.skullMode);
@@ -167,15 +192,48 @@ export class Viewer {
     this.dirty = true;
   }
 
+  // call once the keyframes are in: the vessels need to know which cortex ends up on show
+  grow() {
+    if (!this.brain || this.ves || !this.seq.skull.frames.length) return;
+    const keepA = this.active, keepT = this.t; this.active = 'skull'; this.setT(1);
+    const st = this.thin.slice(), end = this.pos.slice(), c = this.head.centre, last = this.stats[this.stats.length - 1];
+    const eyes = (last.eyes || []).map((e, i) => { const x = (this.head.exitsAt || []).find(q => q.name === (i ? 'right orbit' : 'left orbit')); return { at: e.p.map((v, k) => v - c[k]), neck: (x ? x.at : this.stats[0].eyes[i].p).map((v, k) => v - c[k] - (k === 1 ? 6 : 0)) }; });
+    this.setT(0);
+    const v = this.ves = growVessels(this.pos.slice(), this.head.brainTri, this.head.curv, st, end, eyes);
+    const g = new THREE.BufferGeometry();
+    for (const [k, a, n] of [['position', v.pos, 3], ['normal', v.nrm, 3], ['thin', v.thin, 1]]) g.setAttribute(k, new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('kind', new THREE.BufferAttribute(v.kind, 1)); g.setAttribute('across', new THREE.BufferAttribute(v.ca, 1)); g.setIndex(new THREE.BufferAttribute(v.idx, 1));
+    this.vessels = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: SH.VESSEL_VS, fragmentShader: SH.VESSEL_FS, uniforms: this.u, side: THREE.DoubleSide }));
+    this.vessels.frustumCulled = false; this.scene.add(this.vessels);
+    this.active = keepA; this.setShade(this.shade); this.setT(keepT);
+  }
+
+  _placeEyes() {
+    const st = this.stats, K = st.length;
+    if (!this.eyes.length && K && st[0].eyes && this.active === 'skull') st[0].eyes.forEach((e, i) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(e.r, 56, 40), new THREE.ShaderMaterial({ vertexShader: SH.EYE_VS, fragmentShader: SH.EYE_FS, uniforms: { ...this.u, uSide: { value: i }, uRed: { value: 0 } } }));
+      m.frustumCulled = false; this.eyes.push(m); this.scene.add(m);
+    });
+    const on = this.active === 'skull' && K && !!st[0].eyes;
+    this.eyes.forEach((m, i) => {
+      m.visible = on; if (!on) return;
+      const f = this.t * (K - 1), a = Math.floor(f), b = Math.min(K - 1, a + 1), w = f - a, A = st[a].eyes[i], B = st[b].eyes[i], c = this.head.centre;
+      m.position.set(...[0, 1, 2].map(k => A.p[k] + (B.p[k] - A.p[k]) * w - c[k]));
+      const g = new THREE.Vector3(...[0, 1, 2].map(k => A.g[k] + (B.g[k] - A.g[k]) * w)).normalize();
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), g); m.material.uniforms.uRed.value = Math.min(1, this.t * 1.6);
+      m.userData = { p: m.position.toArray(), g: g.toArray(), r: A.r };
+    });
+  }
+
   resetView() {
     this.userMoved = false; this.zoomTouched = false;
     this.dir.set(-0.62, 0.76, 0.06).normalize();
-    this.controls.target.set(0, 0, -6);
+    this.controls.target.set(...(this._lerp('mid', this.t) || [0, 0, -6]));
     this._place(this._wantDist(), true);
   }
 
   _wantDist() {
-    const r = Math.max(this.skullR || 120, this._radiusAt(this.t) * 0.92);
+    const r = (this._lerp('half', this.t) || this.skullR || 120) * 0.80;
     const vf0 = this.camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf0 / 2) * this.camera.aspect);
     const vf = 2 * Math.atan(Math.tan(vf0 / 2) * (this.freeH || 1) / (this.fullH || 1));
     return r / Math.sin(Math.min(vf, hf) / 2) * 0.9;
@@ -191,12 +249,19 @@ export class Viewer {
     const sq = this.seq[which];
     sq.frames.push(frame); sq.stats.push(stat);
     const q = this.head.quant, c = this.head.centre;
-    let r2 = 0;
+    let r2 = 0; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     for (let i = 0; i < frame.length; i += 21) {
       const x = (frame[i] + 32768) * q.step + q.lo[0] - c[0], y = (frame[i + 1] + 32768) * q.step + q.lo[1] - c[1], z = (frame[i + 2] + 32768) * q.step + q.lo[2] - c[2];
       const d = x * x + y * y + z * z; if (d > r2) r2 = d;
+      if (x < lo[0]) lo[0] = x; if (y < lo[1]) lo[1] = y; if (z < lo[2]) lo[2] = z; if (x > hi[0]) hi[0] = x; if (y > hi[1]) hi[1] = y; if (z > hi[2]) hi[2] = z;
     }
-    sq.radii.push(Math.sqrt(r2));
+    if (which === 'skull') for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], this.box.lo[k]); hi[k] = Math.max(hi[k], this.box.hi[k]); }
+    sq.radii.push(Math.sqrt(r2)); sq.mid.push([0, 1, 2].map(k => (lo[k] + hi[k]) / 2)); sq.half.push(Math.hypot(...[0, 1, 2].map(k => (hi[k] - lo[k]) / 2)));
+  }
+  _lerp(name, t) {
+    const a = this.seq[this.active][name], K = a.length; if (!K) return null;
+    const f = t * (K - 1), i = Math.floor(f), j = Math.min(K - 1, i + 1), w = f - i, A = a[i], B = a[j];
+    return typeof A === 'number' ? A + (B - A) * w : A.map((v, k) => v + (B[k] - v) * w);
   }
   _radiusAt(t) {
     if (!this.radii || !this.radii.length) return 0;
@@ -217,6 +282,11 @@ export class Viewer {
       p[i + 2] = (A[i + 2] + (B[i + 2] - A[i + 2]) * w) * s + o2;
     }
     this._shade();
+    if (!this.hasRest && this.t === 0) { this.rest.set(p); this.hasRest = true; this.brain.geometry.attributes.rest.needsUpdate = true; }
+    this._placeEyes();
+    if (this.ves) this.vessels.geometry.setDrawRange(0, this.active === 'skull' ? Infinity : this.ves.own);
+    if (this.ves && this.vessels.visible) { layVessels(this.ves, p, this.nrm, this.thin, this.eyes.map(m => m.userData)); const v = this.vessels.geometry.attributes; v.position.needsUpdate = v.normal.needsUpdate = v.thin.needsUpdate = true; }
+    if (this.skullMat) this.skullMat.uniforms.uBlood.value = Math.min(1, 0.12 + 1.15 * Math.sqrt(this.t));
     const g = this.brain.geometry;
     g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; g.attributes.thin.needsUpdate = true;
     this.dirty = true;
@@ -269,30 +339,49 @@ export class Viewer {
     m.needsUpdate = true;
     this.dirty = true;
   }
-  // 'natural': living cortex, pink-grey on the gyral crowns and a deeper, redder tone down the sulci,
-  // wet. 'map': the grey two-tone curvature map used on inflated surfaces in papers.
+  // 'natural': living cortex with its vessels, wet, blood on the bone. 'map': the clean grey two-tone
+  // curvature map used on inflated surfaces in papers, on clean bone.
   setShade(mode) {
     this.shade = mode === 'map' ? 'map' : 'natural';
+    this.u.uGore.value = this.shade === 'map' ? 0 : 1;
+    if (this.vessels) { const on = this.shade !== 'map', was = this.vessels.visible; this.vessels.visible = on; if (on && !was) this.setT(this.t); }
     if (!this.brainMat) return;
     const u = this.brainMat.uniforms;
-    if (this.shade === 'map') { u.uGyr.value.set(0xd9d4cf); u.uSulc.value.set(0x67625f); u.uShadow.value.set(0x121212); u.uWet.value = 0.2; }
-    else { u.uGyr.value.set(0xe8c9bf); u.uSulc.value.set(0xb7867f); u.uShadow.value.set(0x4b2b27); u.uWet.value = 0.34; }
+    if (this.shade === 'map') { u.uGyr.value.set(0xc9c4bf); u.uSulc.value.set(0x5b5653); } else { u.uGyr.value.set(0xd3a094); u.uSulc.value.set(0xab6b62); }
+    u.uEdge.value = this.shade === 'map' ? 0.12 : 0.45;
     this.dirty = true;
   }
   setView(name) {
     const v = { front: [0, 1, 0.12], back: [0, -1, 0.12], left: [-1, 0, 0.08], right: [1, 0, 0.08], top: [0, 0.001, 1], below: [0.0, 0.5, -0.86], three: [-0.62, 0.76, 0.06] }[name];
     if (!v) return;
     this.dir.set(v[0], v[1], v[2]).normalize(); this.userMoved = false;
+    const m = this._lerp('mid', this.t); if (m) this.controls.target.set(...m);
     this._place(this._wantDist(), true);
     this.dirty = true;
   }
 
   _tick() {
     // ease the camera distance toward what frames the current bulge, unless the user has zoomed
+    const at = performance.now(), ease = 1 - Math.exp(-Math.min(1000, at - (this._at || at)) / 130); this._at = at;
     if (this.head && !this.zoomTouched) {
+      const m = this._lerp('mid', this.t);
+      if (m) { const d = new THREE.Vector3(...m).sub(this.controls.target); if (d.lengthSq() > 0.05) { d.multiplyScalar(ease); this.controls.target.add(d); this.camera.position.add(d); this.dirty = true; } }
       const want = this._wantDist(), cur = this.camera.position.distanceTo(this.controls.target);
-      if (Math.abs(want - cur) > 0.5) { this._place(cur + (want - cur) * 0.12, false); this.dirty = true; }
+      if (Math.abs(want - cur) > 0.5) { this._place(cur + (want - cur) * ease, false); this.dirty = true; }
     }
-    if (this.controls.update() || this.dirty) { this.renderer.render(this.scene, this.camera); this.dirty = false; }
+    const moved = this.controls.update() || this.dirty, now = performance.now();
+    // the stretched parts throb, twice a beat like a pulse; redrawn at 30 a second so a phone can keep up
+    let beat = false;
+    if (this.head && !this.still && this.shade !== 'map' && this.active === 'skull' && this.t > 0.04 && this.throb !== false && now - (this._last || 0) > 32) {
+      const p = (now / 1000 * 1.05) % 1, b = Math.exp(-(((p - 0.12) / 0.07) ** 2)) + 0.55 * Math.exp(-(((p - 0.36) / 0.09) ** 2));
+      this.u.uPulse.value = 1.15 * b; beat = true;
+    }
+    if (moved || beat) {
+      this._render(moved); this.dirty = false;
+      // a device that cannot keep up loses sharpness first, then the shadows
+      if (moved && this._moved && !this.lockFx) { const dt = now - this._last; this.slow = dt > 60 && dt < 1000 ? this.slow + 1 : Math.max(0, this.slow - 1); if (this.slow > 24 && this.fx > 0) { this.fx--; this.slow = 0; if (this.fx === 1) { this.renderer.setPixelRatio(1); this.resize(); } this.dirty = true; } }
+      this._last = now;
+    }
+    this._moved = moved;
   }
 }

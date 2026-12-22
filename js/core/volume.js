@@ -112,7 +112,9 @@ const INF = 1e18;
 
 // Squared Euclidean distance (in voxels) from every voxel to the nearest seed.
 // Seeds are voxels where mask != 0 (or == 0 when invert is true).
-export function edtSq(mask, dims, invert = false, out = null) {
+// With `cap`, distances beyond it may come back as anything larger than it, which is all that dilating
+// and eroding need, and most of the volume can then be skipped.
+export function edtSq(mask, dims, invert = false, out = null, cap = INF) {
   const [nx, ny, nz] = dims, n = nx * ny * nz;
   const d = out || new Float32Array(n);
   const big = nx + ny + nz;
@@ -122,43 +124,42 @@ export function edtSq(mask, dims, invert = false, out = null) {
     let c = big;
     for (let x = 0; x < nx; x++) { const s = (mask[o + x] !== 0) !== invert; c = s ? 0 : c + 1; d[o + x] = c; }
     c = big;
-    for (let x = nx - 1; x >= 0; x--) { const s = (mask[o + x] !== 0) !== invert; c = s ? 0 : c + 1; const v = d[o + x] < c ? d[o + x] : c; d[o + x] = v >= big ? INF : v * v; }
+    for (let x = nx - 1; x >= 0; x--) { const s = (mask[o + x] !== 0) !== invert; c = s ? 0 : c + 1; const v = d[o + x] < c ? d[o + x] : c; d[o + x] = v >= big || v * v > cap ? INF : v * v; }
   }
-  const m = Math.max(ny, nz);
-  const f = new Float64Array(m), v = new Int32Array(m), zz = new Float64Array(m + 1), g = new Float64Array(m);
-  const pass = (len, stride, base) => {
-    for (let q = 0; q < len; q++) f[q] = d[base + q * stride];
-    let k = 0; v[0] = 0; zz[0] = -INF; zz[1] = INF;
-    for (let q = 1; q < len; q++) {
-      let s;
-      for (;;) {
-        const p = v[k];
-        s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p);
-        if (s <= zz[k] && k > 0) k--; else break;
+  // y and z passes, on slices copied into a buffer with the working axis contiguous: walking a volume
+  // across its rows is mostly waiting for memory
+  const m = Math.max(ny, nz), v = new Int32Array(m), zz = new Float64Array(m + 1), buf = new Float32Array(nx * m), f = new Float64Array(m);
+  const slab = (len, stride, base) => {
+    for (let q = 0; q < len; q++) { const o = base + q * stride; for (let x = 0; x < nx; x++) buf[x * len + q] = d[o + x]; }
+    for (let x = 0; x < nx; x++) {
+      const o = x * len; let lo = Infinity, hi = 0;
+      for (let q = 0; q < len; q++) { const t = buf[o + q]; f[q] = t; if (t < lo) lo = t; if (t > hi) hi = t; }
+      if (hi === 0 || lo >= INF * 0.99) continue;            // all seeds, or none: nothing to do
+      let k = -1;
+      for (let q = 0; q < len; q++) {
+        if (f[q] >= INF) continue;                           // no seed here, no parabola
+        const fq = f[q] + q * q; let s = -INF;
+        while (k >= 0) { const p = v[k]; s = (fq - (f[p] + p * p)) / (2 * (q - p)); if (s <= zz[k]) k--; else break; }
+        if (k < 0) s = -INF;
+        k++; v[k] = q; zz[k] = s; zz[k + 1] = INF;
       }
-      if (s <= zz[k]) { v[k] = q; zz[k] = -INF; zz[k + 1] = INF; }
-      else { k++; v[k] = q; zz[k] = s; zz[k + 1] = INF; }
+      k = 0;
+      for (let q = 0; q < len; q++) { while (zz[k + 1] < q) k++; const p = v[k], t = (q - p) * (q - p) + f[p]; buf[o + q] = t > cap ? INF : t; }
     }
-    k = 0;
-    for (let q = 0; q < len; q++) {
-      while (zz[k + 1] < q) k++;
-      const p = v[k];
-      g[q] = (q - p) * (q - p) + f[p];
-    }
-    for (let q = 0; q < len; q++) d[base + q * stride] = g[q] > INF ? INF : g[q];
+    for (let q = 0; q < len; q++) { const o = base + q * stride; for (let x = 0; x < nx; x++) d[o + x] = buf[x * len + q]; }
   };
-  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) pass(ny, nx, x + nx * ny * z);
-  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) pass(nz, nx * ny, x + nx * y);
+  for (let z = 0; z < nz; z++) slab(ny, nx, nx * ny * z);
+  for (let y = 0; y < ny; y++) slab(nz, nx * ny, nx * y);
   return d;
 }
 
 export function dilate(mask, dims, r, scratch) {
-  const d = edtSq(mask, dims, false, scratch), out = new Uint8Array(mask.length), r2 = r * r + 1e-6;
+  const r2 = r * r + 1e-6, d = edtSq(mask, dims, false, scratch, r2), out = new Uint8Array(mask.length);
   for (let i = 0; i < out.length; i++) out[i] = d[i] <= r2 ? 1 : 0;
   return out;
 }
 export function erode(mask, dims, r, scratch) {
-  const d = edtSq(mask, dims, true, scratch), out = new Uint8Array(mask.length), r2 = r * r + 1e-6;
+  const r2 = r * r + 1e-6, d = edtSq(mask, dims, true, scratch, r2), out = new Uint8Array(mask.length);
   for (let i = 0; i < out.length; i++) out[i] = d[i] > r2 ? 1 : 0;
   return out;
 }

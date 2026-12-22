@@ -12,10 +12,10 @@ const t0 = Date.now();
 const p = await prepare(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), f, opts, (m, x) => console.log(x.toFixed(2), m));
 console.log('exits:', p.seg.exits.map(e => e.name).join(', ') || 'none', '| notes:', p.seg.notes.join(' ') || 'none');
 const r = build(p.seg, opts, (m, x) => console.log(x.toFixed(2), m), (head, which, fr, st, k) => {
-  if (k % 4 === 0) console.log(which, 'frame', k, 'step', st.iter, 'area', (st.area / 100).toFixed(0), 'vol', (st.volume / 1000).toFixed(0), 'outside', (100 * st.outside).toFixed(1) + '%');
+  if (k % 4 === 0) console.log(which, 'frame', k, 'step', st.iter, 'area', (st.area / 100).toFixed(0), 'vol', (st.volume / 1000).toFixed(0), 'outside', (100 * st.outside).toFixed(1) + '%', st.over ? 'OVER' : '', st.bulges ? st.bulges.map(a => Math.round(a / 100)).join('/') : '', st.eyes ? st.eyes.map(e => e.p.map(Math.round).join(',')).join(' | ') : '');
 });
 console.log('euler', r.euler, 'verts', r.frames[0].length / 3, 'frames', r.frames.length, '+', r.freeFrames.length, 'secs', (Date.now() - t0) / 1000);
-const common = { ...meta, quant: r.quant, centre: r.centre, area0: r.area0, volume0: r.volume0, brainMl: r.brainMl, cavityMl: r.cavityMl, euler: r.euler, exits: r.exits.map(e => e.name), opts };
+const common = { ...meta, quant: r.quant, centre: r.centre, area0: r.area0, volume0: r.volume0, brainMl: r.brainMl, cavityMl: r.cavityMl, euler: r.euler, exits: r.exits.map(e => e.name), exitsAt: r.exitsAt, opts };
 const main = await packBundle({ meta: { ...common, stats: r.stats }, brainTri: r.brainTri, curv: r.curv, frames: r.frames, skullPos: r.skullPos, skullTri: r.skullTri, deadZone });
 fs.writeFileSync(out, main);
 const free = await packBundle({ meta: { freeStats: r.freeStats }, freeFrames: r.freeFrames, deadZone });

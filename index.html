@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Bulge</title>
-<meta name="description" content="Inflate a brain without taking it out of its skull first. It leaves through the eye sockets.">
+<meta name="description" content="Inflate a brain without taking it out of its skull first. It leaves through the eye sockets, and takes the eyes with it.">
 <meta name="theme-color" content="#0b0c0e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='14' r='11' fill='%23e9dfc8'/%3E%3Ccircle cx='16' cy='25' r='6' fill='%23ff8f9c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
@@ -31,15 +31,20 @@
     <button id="play" type="button" aria-label="Play the inflation"><svg viewBox="0 0 24 24" width="22" height="22"><path id="playIcon" d="M7 4l14 8-14 8z" fill="currentColor"/></svg></button>
     <div class="track">
       <input id="t" type="range" min="0" max="1000" value="0" step="1" aria-label="Inflation">
-      <div class="ends"><span>folded</span><span>inflated</span></div>
+      <i class="tick" id="tick" hidden></i>
+      <div class="ends"><span>folded</span><span class="same" id="same" hidden><i>inflated, </i>same area</span><span id="endLabel">inflated</span></div>
     </div>
   </div>
   <div class="row">
     <div class="seg" id="skullSeg" role="group" aria-label="Skull">
-      <button data-v="glass" class="on" type="button">Glass</button>
-      <button data-v="bone" type="button">Bone</button>
+      <button data-v="bone" class="on" type="button">Bone</button>
+      <button data-v="glass" type="button">Glass</button>
       <button data-v="cut" type="button">Cutaway</button>
       <button data-v="off" type="button">No skull</button>
+    </div>
+    <div class="seg small" id="faceSeg" role="group" aria-label="Face">
+      <button data-v="face" class="on" type="button">Face</button>
+      <button data-v="torn" type="button">Faceless</button>
     </div>
     <div class="seg small" id="viewSeg" role="group" aria-label="View">
       <button data-v="three" type="button">¾</button>
@@ -62,7 +67,7 @@
 
     <div class="step" id="step1">
       <h2>Pick a T1</h2>
-      <p>A whole-head T1-weighted scan that still has its skull: <code>.nii</code>, <code>.nii.gz</code> or FreeSurfer <code>.mgz</code> (an <code>orig.mgz</code> or <code>T1.mgz</code> works; <code>brain.mgz</code> has nothing left to bulge out of). Around 1&nbsp;mm resolution is ideal.</p>
+      <p>A whole-head T1-weighted scan that still has its skull: <code>.nii</code>, <code>.nii.gz</code> or FreeSurfer <code>.mgz</code> (an <code>orig.mgz</code> or <code>T1.mgz</code> works; <code>brain.mgz</code> has nothing left to bulge out of). Around 1&nbsp;mm resolution is ideal. Defaced scans work too, and come out worse for wear.</p>
       <label class="drop" id="drop">
         <input id="file" type="file">
         <strong>Choose a file</strong><span>or drop it here</span>
@@ -118,14 +123,15 @@
   <div class="card wide">
     <button class="x" id="aboutClose" type="button" aria-label="Close">×</button>
     <h2>What you’re looking at</h2>
-    <p>Inflated brains in fMRI figures have always been skull-stripped first. This one wasn’t. The cortex is inflated while its own skull, rendered from the same T1, stays rigid. It unfolds against the bone, and everything that does not fit leaves through the skull’s openings: both eye sockets, the nose, the foramen magnum.</p>
+    <p>Inflated brains in fMRI figures have always been skull-stripped first. This one wasn’t. The cortex is inflated while its own skull, rendered from the same T1, stays rigid. It unfolds against the bone, and everything that does not fit leaves through the skull’s openings: both eye sockets, the nose, the ears, the foramen magnum.</p>
     <h3>How</h3>
     <ul>
       <li><b>Brain and skull</b> come from intensity and morphology alone: no atlas, no network. A T1 cannot tell bone from air, so sinuses are solid.</li>
-      <li><b>The exits are carved.</b> A 1&nbsp;mm T1 does not resolve the optic canals or the cribriform plate, so the braincase is sealed all round and then opened where anatomy says: into each orbit (found from the eyeballs), down through the nasal cavity, and at the foramen magnum, with the spine taken away below it.</li>
+      <li><b>The exits are carved.</b> A 1&nbsp;mm T1 does not resolve the optic canals or the cribriform plate, so the braincase is sealed all round and then opened where anatomy says: into each orbit (found from the eyeballs), down through the nasal cavity, out through each ear canal, and at the foramen magnum, with the spine taken away below it. On a defaced scan the sockets are opened where they usually sit, and there are no eyes.</li>
       <li><b>The cortex</b> is the grey-matter/CSF boundary, grown from a single voxel so that it has the topology of a sphere and can unfold without tearing.</li>
-      <li><b>Inflation keeps area.</b> The surface is only allowed to grow back to its folded area, and cortex crowded against the bone slides along the surface toward the exits, so what comes out of an eye socket is cortex at its own scale, not a stretched patch. The area readout dips while the sulci close up and returns to 100% at the end.</li>
-      <li><b>Colour.</b> “Tissue” is living cortex, pink-grey on the gyri and redder down the sulci, in a cream dry-bone skull. “Map” is the grey two-tone curvature map from papers. Either way the light/dark pattern is the folded brain’s gyri and sulci.</li>
+      <li><b>Up to the mark on the slider, inflation keeps area.</b> The surface is only allowed to grow back to its folded area, and cortex crowded against the bone slides along the surface toward the exits, so what comes out of an eye socket is cortex at its own scale, not a stretched patch. The area readout dips while the sulci close up and is back near 100% at the mark.</li>
+      <li><b>Past the mark it is a balloon.</b> The cortex outside keeps swelling to about one and a half times its folded area and stretches thin, the way the rubber of a balloon does. Bulges that meet press on each other, and bone stays put throughout.</li>
+      <li><b>What is real and what is dressing.</b> The skull, the cortex and the place of each eye come from the scan. The vessels are invented: trees grown over the folded surface that ride along as it stretches. So are the eyeballs’ looks, the optic nerves, the pulse and the blood. “Map” drops all of that but the eyes, and shows the grey two-tone curvature map from papers.</li>
       <li><b>No skull</b> is a different run, not the same one with the bone hidden: the brain inflates with nothing in its way, smoothing at constant area the way FreeSurfer does.</li>
     </ul>
     <h3>The demo head</h3>
