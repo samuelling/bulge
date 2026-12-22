@@ -1,165 +1,269 @@
-// Jiggle. The lamp hangs still in the room and the head turns in front of it, so when you rotate the view
-// the bulges are masses on a turning head: they lag, swing past, and wobble to a stop.
+// Jiggle: every bulge is stuffed with tissue. Turning the view turns the head in a room whose lamp and
+// whose "down" stay put, and what hangs out of the head has weight.
 //
-// Each bulge is a handful of damped springs, not a re-run of the inflation:
-//   u  the whole bulge swinging from its neck
-//   v  a faster whip, tip against middle
-//   S  jelly: it stretches along the swing and thins across it, volume kept, and rings on after
-//   k  a twist that trails behind the rotation
-// The masses are tracked in room coordinates, where a turning head needs no invented forces, and gravity
-// points down the screen: tip the head and the bulges hang the other way. The vertex shader applies the
-// result, scaled from nothing at the neck to all of it at the tip, and never further than the nearest bone.
+// Each bulge is filled with a lattice of cells about a centimetre across, solved as a soft solid in the
+// head's own frame, with the forces a turning head exerts on what it carries:
+//   springs along edges and diagonals   it resists shearing, and more so the further it is pulled
+//   a pressure in every cell            it cannot be squeezed smaller, so flattened flesh spreads sideways
+//   friction inside                     short ripples die at once, the big slow swing goes on for a second or two
+//   density and stiffness that vary     lobes of brain are not jelly from a mould; heavy parts trail, soft parts follow
+//   bone, and the neighbouring bulges   it slaps against them, and sticks a little
+// The motion therefore starts at the neck and travels out through the flesh. The lattice goes to the
+// graphics card as a small 3D texture that every pass bends the surface, vessels and shadows with.
 import * as THREE from 'three';
 import { edtSq } from './core/volume.js';
 
 export const SLOTS = 8;
-// HEFT: the bulges answer to turning as if they hung this many times further out than they do. True to scale,
-// an unhurried turn barely stirs them.
-const HEFT = 2.1, CELL = 2.5, MAXSPIN = 10;      // mm per cell of the bone distance map; rad/s, the fastest the head is allowed to seem to turn
+const N = 10, N2 = N * N, N3 = N * N * N;            // lattice nodes per side, per bulge
+// HEFT: the tissue answers to turning this many times more than life size; true to scale, an unhurried turn barely stirs it
+const HEFT = 1.25, BONE = 2.5, MAXSPIN = 9, H = 1 / 400;
+const SHEAR = 560, BULK = 1150, GRAVITY = 2300;      // wave speeds in the tissue, mm/s; how hard a tipped head pulls, mm/s2
 
-// GLSL shared by every pass that draws the cortex or its vessels
 export const JIGGLE_GLSL = `
-uniform vec4 uJG[${SLOTS}]; uniform vec4 uJC[${SLOTS}]; uniform vec3 uJU[${SLOTS}]; uniform vec3 uJV[${SLOTS}]; uniform mat3 uJM[${SLOTS}]; uniform float uJOn;
+precision highp sampler3D;
+uniform sampler3D tField; uniform vec4 uGrid[${SLOTS}]; uniform float uJOn;
 attribute vec2 jig;                  // which bulge (0: none, else slot + 1), and how much room there is before bone
+float jArea = 1.0;                   // how much the skin is stretched (above 1) or crowded (below) here
+vec3 jTap(vec3 c, float z0) { c = clamp(c, 0.0, ${N - 1}.0) + 0.5; return texture(tField, vec3(c.xy / ${N}.0, (c.z + z0) / ${N * SLOTS}.0)).xyz; }
+// the lattice's displacement at p, as a smooth cubic B-spline in eight looks
+vec3 jField(vec3 p, int i) {
+  vec3 g = (p - uGrid[i].xyz) / uGrid[i].w, b = floor(g), f = g - b, f2 = f * f, f3 = f2 * f, o = 1.0 - f;
+  vec3 w0 = o * o * o / 6.0, w1 = 2.0 / 3.0 - f2 + 0.5 * f3, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3, a = w0 + w1, c = w2 + w3, s = b - 1.0 + w1 / a, t = b + 1.0 + w3 / c;
+  float z = float(i) * ${N}.0;
+  return c.z * (c.y * (c.x * jTap(t, z) + a.x * jTap(vec3(s.x, t.yz), z)) + a.y * (c.x * jTap(vec3(t.x, s.y, t.z), z) + a.x * jTap(vec3(s.xy, t.z), z)))
+       + a.z * (c.y * (c.x * jTap(vec3(t.xy, s.z), z) + a.x * jTap(vec3(s.x, t.y, s.z), z)) + a.y * (c.x * jTap(vec3(t.x, s.yz), z) + a.x * jTap(s, z)));
+}
 vec3 jiggle(vec3 p, inout vec3 n) {
   if (uJOn < 0.5 || jig.x < 0.5) return p;
   int i = int(jig.x + 0.5) - 1;
-  vec3 r = p - uJG[i].xyz; float d = length(r) + 1e-4, span = uJC[i].w, s = clamp((d - uJG[i].w) / span, 0.0, 1.0);
-  float in01 = s > 0.0 && s < 1.0 ? 1.0 : 0.0, w = s * s * (3.0 - 2.0 * s), dw = 6.0 * s * (1.0 - s) * in01 / span, w2 = s * sin(4.4 * s), dw2 = (sin(4.4 * s) + 4.4 * s * cos(4.4 * s)) * in01 / span;
-  vec3 A = uJU[i] + uJM[i] * (p - uJC[i].xyz), D = w * A + w2 * uJV[i];
-  float L = length(D), m = max(jig.y, 0.01), k = L > 1e-4 ? m * tanh(L / m) / L : 1.0;
-  n = normalize(n - k * (r / d * (dw * dot(A, n) + dw2 * dot(uJV[i], n)) + w * (n * uJM[i])));
+  vec3 D = jField(p, i); float L = length(D), m = max(jig.y, 0.01), k = L > 1e-4 ? m * tanh(L / m) / L : 1.0, e = 0.45 * uGrid[i].w;
+  vec3 t1 = normalize(abs(n.x) < 0.7 ? cross(n, vec3(1.0, 0.0, 0.0)) : cross(n, vec3(0.0, 1.0, 0.0))), t2 = cross(n, t1);
+  vec3 a = t1 * e + k * (jField(p + t1 * e, i) - D), b = t2 * e + k * (jField(p + t2 * e, i) - D), c = cross(a, b); float l = length(c);
+  jArea = l / (e * e); if (l > 1e-6) n = c / l;
   return p + k * D;
 }`;
 
-const v3 = () => new THREE.Vector3();
+// the thirteen ways a node can have a neighbour, counted once each, and the eight corners of a cell
+const DIRS = []; for (let z = 0; z <= 1; z++) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (z || y > 0 || (!y && x > 0)) DIRS.push([x, y, z, Math.hypot(x, y, z)]);
+const CORNER = []; for (let z = 0; z < 2; z++) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) CORNER.push([x, y, z, x + N * y + N2 * z]);
+const hash = (x, y, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
+// smooth lumps about 20 mm across, 0..1
+function lump(x, y, z) {
+  x = x / 20 + 50; y = y / 20 + 50; z = z / 20 + 50; const a = Math.floor(x), b = Math.floor(y), c = Math.floor(z), s = (t) => t * t * (3 - 2 * t), u = s(x - a), v = s(y - b), w = s(z - c); let r = 0;
+  for (let k = 0; k < 8; k++) r += hash(a + (k & 1), b + ((k >> 1) & 1), c + (k >> 2)) * (k & 1 ? u : 1 - u) * (k & 2 ? v : 1 - v) * (k & 4 ? w : 1 - w);
+  return r;
+}
+
+// Specks of skin counted as inside the skull in the middle of a bulge would stay put while it swings. All
+// but the one big inside patch join whatever surrounds them.
+function adopt(tri, who, when) {
+  who = Int8Array.from(who); when = Uint8Array.from(when); const n = who.length, up = new Int32Array(n), size = new Int32Array(n).fill(1); for (let i = 0; i < n; i++) up[i] = i;
+  const root = (i) => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  for (let t = 0; t < tri.length; t += 3) for (let k = 0; k < 3; k++) { const a = tri[t + k], b = tri[t + (k + 1) % 3]; if (who[a] < 0 && who[b] < 0) { let x = root(a), y = root(b); if (x !== y) { if (size[x] < size[y]) [x, y] = [y, x]; up[y] = x; size[x] += size[y]; } } }
+  let main = -1; for (let i = 0; i < n; i++) if (who[i] < 0 && up[i] === i && (main < 0 || size[i] > size[main])) main = i;
+  const votes = new Map(); for (let t = 0; t < tri.length; t += 3) for (let k = 0; k < 3; k++) for (const d of [1, 2]) { const a = tri[t + k], b = tri[t + (k + d) % 3]; if (who[a] < 0 && who[b] >= 0) { const r = root(a); if (r === main) continue; let v = votes.get(r); if (!v) votes.set(r, v = { n: {}, w: 0 }); v.n[who[b]] = (v.n[who[b]] || 0) + 1; v.w = Math.max(v.w, when[b]); } }
+  const old = who.slice(); for (let i = 0; i < n; i++) if (old[i] < 0) { const v = votes.get(root(i)); if (v) { who[i] = +Object.keys(v.n).reduce((a, b) => v.n[a] >= v.n[b] ? a : b); when[i] = v.w; } }
+  return [who, when];
+}
 
 export class Jiggle {
   constructor() {
     this.strength = 1; this.on = true;
-    const arr = (f) => ({ value: Array.from({ length: SLOTS }, f) });
-    this.u = { uJG: arr(() => new THREE.Vector4()), uJC: arr(() => new THREE.Vector4(0, 0, 0, 1)), uJU: arr(v3), uJV: arr(v3), uJM: arr(() => new THREE.Matrix3().set(0, 0, 0, 0, 0, 0, 0, 0, 0)), uJOn: { value: 0 } };
-    this.R = new THREE.Quaternion(); this.fresh = true; this.b = []; this.active = false;
+    this.tex = new THREE.Data3DTexture(new Uint16Array(4 * N3 * SLOTS), N, N, N * SLOTS);
+    this.tex.format = THREE.RGBAFormat; this.tex.type = THREE.HalfFloatType; this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter; this.tex.needsUpdate = true;
+    this.u = { tField: { value: this.tex }, uGrid: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(0, 0, 0, 1)) }, uJOn: { value: 0 } };
+    const T = N3 * SLOTS;
+    this.D = new Float32Array(3 * T); this.W = new Float32Array(3 * T); this.F = new Float32Array(3 * T);      // displacement, velocity, force; all in the head's frame
+    this.X = new Float32Array(3 * T); this.M = new Float32Array(T); this.state = new Uint8Array(T);              // rest place, mass, 0 empty / 1 held / 2 free
+    this.bone = new Float32Array(4 * T);                                                                        // way to the nearest bone: direction away from it, distance
+    this.het = new Float32Array(T); this.R = new THREE.Quaternion(); this.om = new THREE.Vector3(); this.b = []; this.reset();
   }
+  reset() { this.b = []; this.ready = null; this.D.fill(0); this.W.fill(0); this.om.set(0, 0, 0); this.fresh = true; this.active = false; this.built = null; this.dueShape = null; this.u.uJOn.value = 0; }
 
-  // the skull as a distance map, so that nothing swings through it
+  // the skull as a distance map
   setSkull(p) {
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     for (let i = 0; i < p.length; i++) { const k = i % 3; if (p[i] < lo[k]) lo[k] = p[i]; if (p[i] > hi[k]) hi[k] = p[i]; }
-    const pad = 20, dims = [0, 1, 2].map(k => Math.ceil((hi[k] - lo[k] + 2 * pad) / CELL) + 1), m = new Uint8Array(dims[0] * dims[1] * dims[2]);
+    const pad = 20, dims = [0, 1, 2].map(k => Math.ceil((hi[k] - lo[k] + 2 * pad) / BONE) + 1), m = new Uint8Array(dims[0] * dims[1] * dims[2]);
     this.g0 = lo.map(v => v - pad); this.gd = dims;
-    for (let i = 0; i < p.length; i += 3) m[Math.round((p[i] - this.g0[0]) / CELL) + dims[0] * (Math.round((p[i + 1] - this.g0[1]) / CELL) + dims[1] * Math.round((p[i + 2] - this.g0[2]) / CELL))] = 1;
-    this.gdist = edtSq(m, dims); for (let i = 0; i < this.gdist.length; i++) this.gdist[i] = Math.sqrt(this.gdist[i]) * CELL;
+    for (let i = 0; i < p.length; i += 3) m[Math.round((p[i] - this.g0[0]) / BONE) + dims[0] * (Math.round((p[i + 1] - this.g0[1]) / BONE) + dims[1] * Math.round((p[i + 2] - this.g0[2]) / BONE))] = 1;
+    this.gdist = edtSq(m, dims); for (let i = 0; i < this.gdist.length; i++) this.gdist[i] = Math.sqrt(this.gdist[i]) * BONE;
   }
-  room(x, y, z) {
-    const d = this.gd, i = Math.round((x - this.g0[0]) / CELL), j = Math.round((y - this.g0[1]) / CELL), k = Math.round((z - this.g0[2]) / CELL);
-    if (i < 0 || j < 0 || k < 0 || i >= d[0] || j >= d[1] || k >= d[2]) return 60;
-    return Math.max(0, 0.9 * (this.gdist[i + d[0] * (j + d[1] * k)] - 2.5));
+  _toBone(x, y, z) {
+    const d = this.gd, i = Math.round((x - this.g0[0]) / BONE), j = Math.round((y - this.g0[1]) / BONE), k = Math.round((z - this.g0[2]) / BONE);
+    return i < 0 || j < 0 || k < 0 || i >= d[0] || j >= d[1] || k >= d[2] ? 70 : this.gdist[i + d[0] * (j + d[1] * k)];
   }
+  room(x, y, z) { return Math.max(0, 0.9 * (this._toBone(x, y, z) - 2.5)); }
 
-  // Which vertices belong to which bulge at keyframe f, and each bulge's size. `who`: the exit each vertex
-  // ends up beyond, `when`: the keyframe it gets out, `exits`: [{ gate, at }] centred on the head.
-  shape(pos, who, when, exits, f, out) {
-    const E = exits.length, S = Array.from({ length: E }, () => ({ far: 0, n: 0, c: [0, 0, 0], w: 0 })), n = who.length;
-    exits.forEach((e, i) => { S[i].d0 = Math.max(10, 0.75 * Math.hypot(e.at[0] - e.gate[0], e.at[1] - e.gate[1], e.at[2] - e.gate[2])); });
-    for (let i = 0; i < n; i++) {
-      const e = who[i]; if (e < 0 || when[i] > f) { out[2 * i] = 0; continue; }
-      const g = exits[e].gate, x = pos[3 * i], y = pos[3 * i + 1], z = pos[3 * i + 2], d = Math.hypot(x - g[0], y - g[1], z - g[2]), s = S[e];
-      out[2 * i] = e + 1; out[2 * i + 1] = this.room(x, y, z);
-      if (d > s.far) s.far = d;
-      const w = d - s.d0; if (w > 0) { s.n++; s.w += w; s.c[0] += w * x; s.c[1] += w * y; s.c[2] += w * z; }
-    }
-    this.sizes(S.map((s, i) => ({ gate: exits[i].gate, d0: s.d0, span: s.far - s.d0, c: s.w ? s.c.map(v => v / s.w) : exits[i].at, live: s.n > 40 && s.far - s.d0 > 8 })), false);
-  }
-  // no skull: the whole brain is one lump of jelly, its outside trailing its middle
-  shapeFree(pos, out) {
-    const c = [0, 0, 0], n = pos.length / 3; let r = 0;
-    for (let i = 0; i < n; i++) { c[0] += pos[3 * i]; c[1] += pos[3 * i + 1]; c[2] += pos[3 * i + 2]; }
-    c.forEach((v, k) => { c[k] = v / n; });
-    for (let i = 0; i < n; i++) { out[2 * i] = 1; out[2 * i + 1] = 60; const d = Math.hypot(pos[3 * i] - c[0], pos[3 * i + 1] - c[1], pos[3 * i + 2] - c[2]); if (d > r) r = d; }
-    this.sizes([{ gate: c, d0: 0, span: r, c, live: true }], true);
-  }
-  sizes(L, free) {
-    if (free !== this.free || L.length !== this.b.length) this.b = L.map(() => null);
-    this.free = free;
-    L.forEach((l, i) => {
-      const o = this.b[i], u = this.u;
-      u.uJG.value[i].set(...l.gate, l.d0); u.uJC.value[i].set(...l.c, l.live ? l.span : 1e6);
-      if (!l.live) { this.b[i] = null; u.uJU.value[i].set(0, 0, 0); u.uJV.value[i].set(0, 0, 0); u.uJM.value[i].set(0, 0, 0, 0, 0, 0, 0, 0, 0); return; }
-      const f = free ? 2.6 : Math.max(1.75, Math.min(4.6, 2.15 * Math.sqrt(50 / l.span)));
-      const nb = { ...l, c: new THREE.Vector3(...l.c), w0: 2 * Math.PI * f };
-      if (o) { nb.st = o.st; if (nb.st && o.c.distanceTo(nb.c) > 20) nb.st.jump = true; }
-      this.b[i] = nb;
+  // Lay out one lattice per bulge, big enough for it at its fullest. `ends`: vertex positions to be covered.
+  // who null: no skull, the brain is a single lump held by its middle.
+  prepare(ends, tri, who, when, exits) {
+    if (who) [who, when] = adopt(tri, who, when);
+    this.reset(); this.tri = tri; this.who = who; this.when = when; const free = this.free = !who, E = free ? 1 : Math.min(SLOTS, exits.length);
+    const box = Array.from({ length: E }, () => ({ lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], n: 0 }));
+    for (const p of ends) for (let i = 0, n = p.length / 3; i < n; i++) { const e = free ? 0 : who[i]; if (e < 0 || e >= E) continue; const b = box[e]; b.n++; for (let k = 0; k < 3; k++) { const v = p[3 * i + k]; if (v < b.lo[k]) b.lo[k] = v; if (v > b.hi[k]) b.hi[k] = v; } }
+    this.b = box.map((b, e) => {
+      if (b.n < 40) return null;
+      const c = b.lo.map((v, k) => (v + b.hi[k]) / 2), L = Math.max(11, Math.max(...b.lo.map((v, k) => b.hi[k] - v)) / (N - 3)), o = c.map(v => v - L * (N - 1) / 2), G = free ? c : exits[e].gate;
+      const d0 = free ? Math.max(26, L) : Math.max(10, 0.75 * Math.hypot(...[0, 1, 2].map(k => exits[e].at[k] - G[k])));
+      for (let i = 0; i < N3; i++) {
+        const q = e * N3 + i, x = o[0] + L * (i % N), y = o[1] + L * (((i / N) | 0) % N), z = o[2] + L * ((i / N2) | 0); this.X[3 * q] = x; this.X[3 * q + 1] = y; this.X[3 * q + 2] = z; this.het[q] = lump(x, y, z);
+        if (free) { this.bone[4 * q + 3] = 1e3; continue; }
+        const s = BONE, d = this._toBone(x, y, z), gx = this._toBone(x + s, y, z) - this._toBone(x - s, y, z), gy = this._toBone(x, y + s, z) - this._toBone(x, y - s, z), gz = this._toBone(x, y, z + s) - this._toBone(x, y, z - s), l = Math.hypot(gx, gy, gz) || 1;
+        this.bone.set([gx / l, gy / l, gz / l, d], 4 * q);
+      }
+      this.u.uGrid.value[e].set(...o, L);
+      return { L, o, gate: G, d0, live: false };
     });
-    for (let i = L.length; i < SLOTS; i++) this.u.uJC.value[i].w = 1e6;
-    this.wake = true;
+    // threads of inside skin that run far out over a bulge belong to it as well
+    if (!free) for (let pass = 0; pass < 8; pass++) { let add = 0; const T = this.tri, p = ends[ends.length - 1], w = this.who; for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) for (const d of [1, 2]) { const a = T[t + k], c = T[t + (k + d) % 3], b = this.b[w[c]]; if (w[a] >= 0 || !b) continue; const g = b.gate; if (Math.hypot(p[3 * a] - g[0], p[3 * a + 1] - g[1], p[3 * a + 2] - g[2]) > b.d0 + 22) { w[a] = w[c]; this.when[a] = this.when[c]; add++; } } if (!add) break; }
+    this.tris = []; const T = this.tri; for (let t = 0; t < T.length; t += 3) if (free || (who[T[t]] >= 0 && who[T[t]] === who[T[t + 1]] && who[T[t]] === who[T[t + 2]])) this.tris.push(t);
+    // skin that joins skin held inside the skull can go only as far as the sheet between them reaches
+    this.leash = new Float32Array(this.X.length ? ends[0].length / 3 : 0).fill(1e3);
+    if (!free) { const l = this.leash, w = this.who; for (let i = 0; i < l.length; i++) if (w[i] < 0) l[i] = 0; for (let pass = 1; pass <= 12; pass++) for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) for (const d of [1, 2]) { const a = T[t + k], c = T[t + (k + d) % 3]; if (l[a] > pass && l[c] === pass - 1) l[a] = pass; } for (let i = 0; i < l.length; i++) if (l[i] < 1e3) l[i] = l[i] >= 12 ? 1e3 : 2.2 * l[i] + 0.12 * l[i] ** 3; }
+    this.ready = true;
   }
 
-  // view: the rotation that takes head coordinates to the viewer's. Returns whether anything is still moving.
+  // the cortex at keyframe f; writes the per-vertex data the shader needs
+  shape(pos, f, out) {
+    const n = pos.length / 3, who = this.who, when = this.when;
+    for (let i = 0; i < n; i++) {
+      const e = this.free ? 0 : who[i];
+      if (e < 0 || !this.b[e] || (!this.free && when[i] > f)) { out[2 * i] = 0; continue; }
+      out[2 * i] = e + 1; out[2 * i + 1] = this.free ? 1e3 : Math.min(this.leash[i], this.room(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]));
+    }
+    this.dueShape = { pos, out }; this.wake = true;
+  }
+
+  // which cells of each lattice hold tissue, and how they hang together
+  _build() {
+    const { pos, out } = this.dueShape, T = this.tri, S = this.state, old = S.slice(), cell = new Uint8Array(N3 * SLOTS); this.dueShape = null; this.built = performance.now();
+    const mark = (e, x, y, z) => { const b = this.b[e], i = Math.floor((x - b.o[0]) / b.L), j = Math.floor((y - b.o[1]) / b.L), k = Math.floor((z - b.o[2]) / b.L); if (i >= 0 && j >= 0 && k >= 0 && i < N - 1 && j < N - 1 && k < N - 1) { cell[e * N3 + i + N * j + N2 * k] = 1; b.n++; } };
+    for (const b of this.b) if (b) b.n = 0;
+    for (const t of this.tris) {
+      const a = T[t], b = T[t + 1], c = T[t + 2], e = out[2 * a] - 1; if (e < 0 || out[2 * b] !== e + 1 || out[2 * c] !== e + 1) continue;
+      const A = 3 * a, B = 3 * b, C = 3 * c; mark(e, pos[A], pos[A + 1], pos[A + 2]);
+      mark(e, (pos[A] + pos[B] + pos[C]) / 3, (pos[A + 1] + pos[B + 1] + pos[C + 1]) / 3, (pos[A + 2] + pos[B + 2] + pos[C + 2]) / 3);
+      mark(e, (pos[A] + pos[B]) / 2, (pos[A + 1] + pos[B + 1]) / 2, (pos[A + 2] + pos[B + 2]) / 2); mark(e, (pos[C] + pos[B]) / 2, (pos[C + 1] + pos[B + 1]) / 2, (pos[C + 2] + pos[B + 2]) / 2);
+    }
+    const sp = [], ce = [], halo = [], stack = new Int32Array(N3 * 6); S.fill(0); this.M.fill(0);
+    this.b.forEach((b, e) => {
+      if (!b) return; b.live = b.n > 160; if (!b.live) return;
+      const q0 = e * N3, d0 = b.d0 + 0.4 * b.L, C = cell.subarray(q0, q0 + N3), at = (i) => Math.hypot(this.X[3 * (q0 + i)] + b.L / 2 - b.gate[0], this.X[3 * (q0 + i) + 1] + b.L / 2 - b.gate[1], this.X[3 * (q0 + i) + 2] + b.L / 2 - b.gate[2]);
+      // the neck is plugged; then what the outside air cannot reach is full of tissue
+      if (!this.free) for (let i = 0; i < N3; i++) if (!C[i] && at(i) < d0) C[i] = 4;
+      let h = 0; const inC = (i) => i % N < N - 1 && ((i / N) | 0) % N < N - 1 && ((i / N2) | 0) < N - 1;
+      for (let i = 0; i < N3; i++) { const x = i % N, y = ((i / N) | 0) % N, z = (i / N2) | 0; if (inC(i) && !C[i] && (!x || !y || !z || x === N - 2 || y === N - 2 || z === N - 2)) { C[i] = 2; stack[h++] = i; } }
+      while (h) { const i = stack[--h]; for (const d of [1, -1, N, -N, N2, -N2]) { const j = i + d; if (j < 0 || j >= N3 || !inC(j) || C[j] || Math.abs(i % N - j % N) > 1) continue; C[j] = 2; stack[h++] = j; } }
+      for (let i = 0; i < N3; i++) {
+        if (!inC(i) || C[i] === 2 || C[i] === 4) continue; const phi = C[i] === 1 ? 0.5 : 1; ce.push(q0 + i, phi, e);
+        for (const c of CORNER) { const q = q0 + i + c[3]; S[q] = 2; this.M[q] += phi / 8; }
+      }
+      for (let i = 0; i < N3; i++) { const q = q0 + i; if (S[q] && Math.hypot(this.X[3 * q] - b.gate[0], this.X[3 * q + 1] - b.gate[1], this.X[3 * q + 2] - b.gate[2]) < (this.free ? b.d0 : d0)) S[q] = 1; }
+      // anything not joined to the neck is held where it is
+      const seen = new Uint8Array(N3); h = 0; for (let i = 0; i < N3; i++) if (S[q0 + i] === 1) { seen[i] = 1; stack[h++] = i; }
+      while (h) { const i = stack[--h]; for (const d of [1, -1, N, -N, N2, -N2]) { const j = i + d; if (j < 0 || j >= N3 || seen[j] || !S[q0 + j] || Math.abs(i % N - j % N) > 1) continue; seen[j] = 1; stack[h++] = j; } }
+      const K = SHEAR * SHEAR / (3 * b.L * b.L);
+      for (let i = 0; i < N3; i++) {
+        const q = q0 + i; if (!S[q]) continue; if (!seen[i]) S[q] = 1;
+        this.M[q] = Math.max(0.12, this.M[q]) * (0.55 + 0.9 * this.het[q]);
+        const x = i % N, y = ((i / N) | 0) % N, z = (i / N2) | 0;
+        DIRS.forEach((d, k) => { const X = x + d[0], Y = y + d[1], Z = z + d[2]; if (X < 0 || Y < 0 || Z < 0 || X >= N || Y >= N || Z >= N) return; const r = q0 + X + N * Y + N2 * Z; if (S[r]) sp.push(q, r, k, K * Math.min(1, 1.2 * Math.min(this.M[q], this.M[r])) * (0.55 + 0.9 * (1 - this.het[q])), b.L); });
+      }
+    });
+    // empty nodes round the edge copy their neighbours, so the surface has something to lean on
+    for (let ring = 0; ring < 2; ring++) { const add = []; this.b.forEach((b, e) => { if (!b || !b.live) return; for (let i = 0; i < N3; i++) { const q = e * N3 + i; if (S[q]) continue; const x = i % N, y = ((i / N) | 0) % N, z = (i / N2) | 0, l = []; for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const X = x + d[0], Y = y + d[1], Z = z + d[2]; if (X < 0 || Y < 0 || Z < 0 || X >= N || Y >= N || Z >= N) continue; const r = e * N3 + X + N * Y + N2 * Z; if (S[r]) l.push(r); } if (l.length) add.push([q, l]); } }); for (const a of add) { S[a[0]] = 3; halo.push(a); } }
+    this.sI = Int32Array.from({ length: sp.length / 5 }, (_, i) => sp[5 * i]); this.sJ = Int32Array.from(this.sI, (_, i) => sp[5 * i + 1]); this.sD = Uint8Array.from(this.sI, (_, i) => sp[5 * i + 2]); this.sK = Float32Array.from(this.sI, (_, i) => sp[5 * i + 3]); this.sL = Float32Array.from(this.sI, (_, i) => sp[5 * i + 4]);
+    // friction, as strong as wanted or as strong as the time step can carry, whichever is less
+    this.sB = Float32Array.from(this.sL, L => Math.min(0.024, 0.62 / (34 * SHEAR * SHEAR / (3 * L * L) * H)));
+    this.cI = Int32Array.from({ length: ce.length / 3 }, (_, i) => ce[3 * i]); this.cP = Float32Array.from(this.cI, (_, i) => ce[3 * i + 1]); this.cL = Float32Array.from(this.cI, (_, i) => this.b[ce[3 * i + 2]].L); this.cJ = new Float32Array(this.cI.length).fill(1);
+    this.halo = halo; this.nodes = []; for (let q = 0; q < S.length; q++) if (S[q] === 2) this.nodes.push(q); this.nodes = Int32Array.from(this.nodes);
+    for (let q = 0; q < S.length; q++) if (S[q] === 1 || !S[q]) for (let k = 0; k < 3; k++) { this.D[3 * q + k] = 0; this.W[3 * q + k] = 0; }
+    // where two bulges lie against each other
+    this.pairs = []; const B = this.b.map((b, e) => { if (!b || !b.live) return null; const l = []; for (let i = 0; i < N3; i++) if (S[e * N3 + i] === 2) l.push(e * N3 + i); return l; });
+    for (let a = 0; a < B.length; a++) for (let c = a + 1; c < B.length; c++) {
+      if (!B[a] || !B[c]) continue; const A = this.b[a], C = this.b[c], reach = 0.62 * (A.L + C.L); if ([0, 1, 2].some(k => A.o[k] > C.o[k] + N * C.L + reach || C.o[k] > A.o[k] + N * A.L + reach)) continue;
+      for (const i of B[a]) { let bd = reach * reach, bj = -1; for (const j of B[c]) { const x = this.X[3 * i] - this.X[3 * j], y = this.X[3 * i + 1] - this.X[3 * j + 1], z = this.X[3 * i + 2] - this.X[3 * j + 2], d = x * x + y * y + z * z; if (d < bd) { bd = d; bj = j; } }
+        if (bj >= 0) { const m = [0, 1, 2].map(k => (A.o[k] + C.o[k] * -1) + (N - 1) / 2 * (A.L - C.L)), l = Math.hypot(...m) || 1; this.pairs.push([i, bj, m[0] / l, m[1] / l, m[2] / l, 0.7 * SHEAR * SHEAR / (A.L * C.L)]); } }
+    }
+  }
+
+  // view: the rotation that takes head coordinates to the viewer's. Returns whether the picture has changed.
   step(view, dt) {
-    const go = this.on && this.b.some(Boolean); this.u.uJOn.value = go ? 1 : 0;
-    if (!go) { this.fresh = true; this.active = false; return false; }
-    if (this.fresh) { this.R.copy(view); this.fresh = false; this.wake = true; for (const b of this.b) if (b) b.st = null; }
+    if (!this.on || !this.ready || !this.b.some(Boolean)) { this.u.uJOn.value = 0; this.fresh = true; this.active = false; return false; }
+    if (this.dueShape && (!this.built || performance.now() - this.built > 90)) this._build();
+    if (!this.nodes || !this.nodes.length) { this.u.uJOn.value = 0; this.R.copy(view); this.fresh = false; this.active = false; return false; }
+    if (this.fresh) { this.R.copy(view); this.om.set(0, 0, 0); this.D.fill(0); this.W.fill(0); this.fresh = false; this.wake = true; this.settle = true; }
     const still = this.R.angleTo(view) < 1e-4;
     if (still && !this.active && !this.wake) return false;
-    this.wake = false;
-    const N = Math.max(1, Math.ceil(Math.min(dt, 0.12) * 240)), h = Math.min(dt, 0.12) / N, B = this.b, Q0 = this.R.clone();
+    this.wake = false; this.u.uJOn.value = 1; dt = Math.min(dt, 0.066);
     // the head turns to where the view is, but no faster than a neck could take
-    const ang = Q0.angleTo(view), part = Math.min(1, MAXSPIN * h * N / (ang || 1e-9)), Q1 = Q0.clone().slerp(view, part);
-    const dq = Q1.clone().multiply(Q0.clone().invert()); if (dq.w < 0) { dq.x *= -1; dq.y *= -1; dq.z *= -1; dq.w *= -1; }
-    const om = new THREE.Vector3(dq.x, dq.y, dq.z).multiplyScalar(2 / (h * N));      // rad/s, in the room
-    const Q = new THREE.Quaternion(), P = new THREE.Vector3(), a = v3(), t = v3(), rel = v3(), eq = v3(), down = v3(); let most = 0;
-    for (const b of B) if (b && !b.st) {
-      const A = b.c.clone().multiplyScalar(HEFT).applyQuaternion(Q0), D = this._sag(b, Q0, v3());
-      b.st = { x: A.clone().add(D), vx: v3(), y: A.clone().add(D.clone().multiplyScalar(0.12)), vy: v3(), A, S: new Float64Array(6), vS: new Float64Array(6), k: v3(), vk: v3(), U: v3() };
-    } else if (b && b.st.jump) { const A = b.c.clone().multiplyScalar(HEFT).applyQuaternion(Q0); t.copy(A).sub(b.st.A); b.st.x.add(t); b.st.y.add(t); b.st.A.copy(A); b.st.jump = false; }
-    for (let s = 1; s <= N; s++) {
-      Q.copy(Q0).slerp(Q1, s / N);
-      for (const b of B) if (b) { P.copy(b.c).multiplyScalar(HEFT).applyQuaternion(Q); const o = b.st; o.vA = (o.vA || v3()).copy(P).sub(o.A).multiplyScalar(1 / h); o.A.copy(P); o.off = (o.off || v3()).copy(o.x).sub(P); }
-      for (let i = 0; i < B.length; i++) {
-        const b = B[i]; if (!b) continue; const o = b.st, w = b.w0, lim = 0.34 * b.span, L = o.off.length();
-        this._sag(b, Q, down);
-        // swing; it stiffens as the neck runs out of slack
-        a.copy(o.off).multiplyScalar(-w * w * (1 + (L / lim) ** 2)).addScaledVector(down, w * w); rel.copy(o.vx).sub(o.vA); a.addScaledVector(rel, -2 * 0.12 * w);
-        // bulges that lie against each other drag each other along
-        for (let j = 0; j < B.length; j++) if (j !== i && B[j] && b.c.distanceTo(B[j].c) < 0.6 * (b.span + B[j].span)) a.addScaledVector(t.copy(o.off).sub(B[j].st.off), -0.9 * w * w);
-        o.vx.addScaledVector(a, h); o.x.addScaledVector(o.vx, h);
-        most = Math.max(most, rel.length());
-        // the end of the leash
-        t.copy(o.x).sub(o.A); const far = t.length(), max = 0.62 * b.span;
-        if (far > max) { t.divideScalar(far); o.x.copy(o.A).addScaledVector(t, max); const out = rel.copy(o.vx).sub(o.vA).dot(t); if (out > 0) o.vx.addScaledVector(t, -out); }
-        // whip
-        const w2 = 2.7 * w; a.copy(o.y).sub(o.A).addScaledVector(down, -0.12).multiplyScalar(-w2 * w2); rel.copy(o.vy).sub(o.vA); a.addScaledVector(rel, -2 * 0.13 * w2); most = Math.max(most, rel.length()); o.vy.addScaledVector(a, h); o.y.addScaledVector(o.vy, h); t.copy(o.y).sub(o.A); if (t.length() > 0.15 * b.span) o.y.copy(o.A).add(t.setLength(0.15 * b.span));
-        // twist: spin is handed on late
-        const w3 = (this.free ? 1.05 : 1.7) * w; a.copy(o.k).multiplyScalar(-w3 * w3); rel.copy(o.vk).sub(om); a.addScaledVector(rel, -2 * 0.12 * w3); o.vk.addScaledVector(a, h); o.k.addScaledVector(rel, h); if (o.k.length() > 0.4) o.k.setLength(0.4);
-        most = Math.max(most, rel.length() * b.span);
-        // jelly: pulled long along the swing, thin across it (xx yy zz xy yz zx, traceless, in head coordinates)
-        t.copy(o.off).sub(down).applyQuaternion(P0.copy(Q).invert()); const l = t.length() + 1e-6, e = 0.55 / b.span, w4 = 1.9 * w, T = [t.x * t.x, t.y * t.y, t.z * t.z, t.x * t.y, t.y * t.z, t.z * t.x];
-        for (let c = 0; c < 6; c++) { const want = e * (T[c] / l - (c < 3 ? l / 3 : 0)); o.vS[c] += h * (-w4 * w4 * (o.S[c] - want) - 2 * 0.1 * w4 * o.vS[c]); o.S[c] += h * o.vS[c]; most = Math.max(most, Math.abs(o.vS[c]) * b.span); }
+    const ang = this.R.angleTo(view), Q1 = this.R.clone().slerp(view, Math.min(1, MAXSPIN * dt / (ang || 1e-9))), dq = Q1.clone().multiply(this.R.clone().invert()); if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w);
+    this.R.copy(Q1); const toHead = Q1.clone().invert();
+    // spin in the head's own axes, eased a little because fingers and mice stutter
+    const om = new THREE.Vector3(dq.x, dq.y, dq.z).multiplyScalar(2 * (this.free ? 0.45 : HEFT) / dt).applyQuaternion(toHead).lerp(this.om, still ? 0.4 : 0.35), g = new THREE.Vector3(0, -1, 0).applyQuaternion(toHead); g.z += 1; g.multiplyScalar(this.free ? 0 : GRAVITY);
+    const { D, W, X, M, F, nodes, sI, sJ, sD, sK, sL, sB, cI, cP, cL, cJ, bone } = this, ox = om.x, oy = om.y, oz = om.z, ax = this.om.x - ox, ay = this.om.y - oy, az = this.om.z - oz;
+    // a change of spin leaves the tissue behind
+    for (let a = 0; a < nodes.length; a++) { const i = 3 * nodes[a], x = X[i] + D[i], y = X[i + 1] + D[i + 1], z = X[i + 2] + D[i + 2]; W[i] += ay * z - az * y; W[i + 1] += az * x - ax * z; W[i + 2] += ax * y - ay * x; }
+    this.om.copy(om);
+    let steps = Math.max(1, Math.round(dt / H)); if (this.settle) { steps = 0; this.settle = false; }
+    this.calm = still ? (this.calm || 0) + dt : 0;                         // left alone, it thickens, and so comes to rest
+    const h = dt / Math.max(1, steps), kp = BULK * BULK, drag = 1.5 + 9 * Math.max(0, Math.min(2, this.calm - 1.6)); let most = 0;
+    for (let s = 0; s < steps; s++) {
+      for (let a = 0; a < nodes.length; a++) { const i = 3 * nodes[a]; F[i] = F[i + 1] = F[i + 2] = 0; }
+      for (let a = 0; a < sI.length; a++) {
+        const i = 3 * sI[a], j = 3 * sJ[a], d = DIRS[sD[a]], L = sL[a], x = d[0] * L + D[j] - D[i], y = d[1] * L + D[j + 1] - D[i + 1], z = d[2] * L + D[j + 2] - D[i + 2], r0 = d[3] * L, l = Math.sqrt(x * x + y * y + z * z) + 1e-6, e = (l - r0) / r0;
+        const vr = ((W[j] - W[i]) * x + (W[j + 1] - W[i + 1]) * y + (W[j + 2] - W[i + 2]) * z) / l, f = sK[a] * ((l - r0) * (1 + 45 * e * e) + sB[a] * vr) / l;
+        // plus a plain pull of neighbours toward the same displacement: it leaves the rest shape as the only one
+        // the tissue can come to rest in, where springs alone let a corner snap inside out and stay there
+        const e2 = 0.3 * sK[a], u = f * x + e2 * (D[j] - D[i]), v = f * y + e2 * (D[j + 1] - D[i + 1]), w = f * z + e2 * (D[j + 2] - D[i + 2]);
+        F[i] += u; F[i + 1] += v; F[i + 2] += w; F[j] -= u; F[j + 1] -= v; F[j + 2] -= w;
+      }
+      for (let a = 0; a < cI.length; a++) {
+        const q = cI[a], t = 1 / (4 * cL[a]); let a0 = 1, a1 = 0, a2 = 0, b0 = 0, b1 = 1, b2 = 0, c0 = 0, c1 = 0, c2 = 1;
+        for (let c = 0; c < 8; c++) { const i = 3 * (q + CORNER[c][3]), x = D[i] * t, y = D[i + 1] * t, z = D[i + 2] * t; if (c & 1) { a0 += x; b0 += y; c0 += z; } else { a0 -= x; b0 -= y; c0 -= z; } if (c & 2) { a1 += x; b1 += y; c1 += z; } else { a1 -= x; b1 -= y; c1 -= z; } if (c & 4) { a2 += x; b2 += y; c2 += z; } else { a2 -= x; b2 -= y; c2 -= z; } }
+        const m00 = b1 * c2 - b2 * c1, m01 = b2 * c0 - b0 * c2, m02 = b0 * c1 - b1 * c0, m10 = a2 * c1 - a1 * c2, m11 = a0 * c2 - a2 * c0, m12 = a1 * c0 - a0 * c1, m20 = a1 * b2 - a2 * b1, m21 = a2 * b0 - a0 * b2, m22 = a0 * b1 - a1 * b0;
+        const J = a0 * m00 + a1 * m01 + a2 * m02, P = -kp * cP[a] * t * Math.max(-0.6, Math.min(0.6, J - 1 + 0.003 * (J - cJ[a]) / h)); cJ[a] = J;
+        for (let c = 0; c < 8; c++) { const i = 3 * (q + CORNER[c][3]), u = c & 1 ? P : -P, v = c & 2 ? P : -P, w = c & 4 ? P : -P; F[i] += u * m00 + v * m01 + w * m02; F[i + 1] += u * m10 + v * m11 + w * m12; F[i + 2] += u * m20 + v * m21 + w * m22; }
+      }
+      for (const p of this.pairs) {
+        const i = 3 * p[0], j = 3 * p[1], gap = (D[i] - D[j]) * p[2] + (D[i + 1] - D[j + 1]) * p[3] + (D[i + 2] - D[j + 2]) * p[4], m = Math.min(M[p[0]], M[p[1]]), f = -p[5] * m * (gap < 0 ? gap : 0.12 * gap), c = -7 * m;
+        const x = f * p[2] + c * (W[i] - W[j]), y = f * p[3] + c * (W[i + 1] - W[j + 1]), z = f * p[4] + c * (W[i + 2] - W[j + 2]); F[i] += x; F[i + 1] += y; F[i + 2] += z; F[j] -= x; F[j + 1] -= y; F[j + 2] -= z;
+      }
+      most = 0;
+      for (let a = 0; a < nodes.length; a++) {
+        const q = nodes[a], i = 3 * q, k = h / M[q], x = X[i] + D[i], y = X[i + 1] + D[i + 1], z = X[i + 2] + D[i + 2]; let u = W[i], v = W[i + 1], w = W[i + 2];
+        const od = ox * x + oy * y + oz * z, oo = ox * ox + oy * oy + oz * oz;
+        const fx = g.x + oo * x - od * ox - 2 * (oy * w - oz * v), fy = g.y + oo * y - od * oy - 2 * (oz * u - ox * w), fz = g.z + oo * z - od * oz - 2 * (ox * v - oy * u);
+        u += F[i] * k + h * fx; v += F[i + 1] * k + h * fy; w += F[i + 2] * k + h * fz;
+        // bone: it stops dead against it, keeps a third of its slide, and is pushed out if it got in
+        const B = 4 * q, nx = bone[B], ny = bone[B + 1], nz = bone[B + 2], pen = -(D[i] * nx + D[i + 1] * ny + D[i + 2] * nz) - Math.max(0, 0.85 * bone[B + 3] - 3);
+        if (pen > 0) { const vn = u * nx + v * ny + w * nz, c = (vn < 0 ? -vn : 0) + h * 9000 * pen, s2 = Math.exp(-9 * h); u = (u + c * nx) * s2; v = (v + c * ny) * s2; w = (w + c * nz) * s2; }
+        const dr = Math.exp(-drag * h); u *= dr; v *= dr; w *= dr;
+        const sp2 = u * u + v * v + w * w; if (sp2 > most) most = sp2; if (sp2 > 4e6) { const c = 2000 / Math.sqrt(sp2); u *= c; v *= c; w *= c; }
+        W[i] = u; W[i + 1] = v; W[i + 2] = w; D[i] += h * u; D[i + 1] += h * v; D[i + 2] += h * w;
       }
     }
-    this.R.copy(Q1); P0.copy(Q1).invert();
-    B.forEach((b, i) => {
-      if (!b) return; const o = b.st, g = this.strength, u = this.u, S = o.S, k = t.copy(o.k).applyQuaternion(P0).multiplyScalar(this.free ? 1 : 0.6);
-      u.uJU.value[i].copy(o.x).sub(o.A).applyQuaternion(P0).multiplyScalar(this.free ? 0 : g);
-      u.uJV.value[i].copy(o.y).sub(o.A).applyQuaternion(P0).multiplyScalar(this.free ? 0 : 2.2 * g);
-      u.uJM.value[i].set(S[0], S[3] - k.z, S[5] + k.y, S[3] + k.z, S[1], S[4] - k.x, S[5] - k.y, S[4] + k.x, S[2]).multiplyScalar(g);
-    });
-    // asleep once nothing has moved faster than 1.5 mm/s for a third of a second (longer than any swing
-    // hangs at its turning point)
-    this.quiet = still && most < 1.5 ? (this.quiet || 0) + dt : 0; this.active = this.quiet < 0.33;
+    for (const [q, l] of this.halo) for (let k = 0; k < 3; k++) { let d = 0, w = 0; for (const r of l) { d += D[3 * r + k]; w += W[3 * r + k]; } D[3 * q + k] = d / l.length; W[3 * q + k] = w / l.length; }
+    this._upload();
+    // asleep once nothing has moved faster than 2 mm/s for a third of a second; later on the fidgeting of flesh
+    // squeezed against bone does not count
+    this.quiet = still && (most < 4 || (this.calm > 3 && most < 100) || this.calm > 6) ? (this.quiet || 0) + dt : 0; this.active = this.quiet < 0.33 || !!this.dueShape;
     return true;
   }
-  // how far the bulge hangs from where the upright head left it, in the room
-  _sag(b, Q, out) { if (this.free) return out.set(0, 0, 0); return out.set(0, 0, 1).applyQuaternion(Q).add(DOWN).multiplyScalar(Math.min(14, 0.22 * b.span)); }
+  _upload() {
+    const half = THREE.DataUtils.toHalfFloat, d = this.tex.image.data, D = this.D, S = this.state, g = this.strength;
+    this.peak = this.b.map(() => 0);
+    for (let q = 0, n = this.b.length * N3; q < n; q++) { if (!S[q]) { if (d[4 * q] | d[4 * q + 1] | d[4 * q + 2]) d[4 * q] = d[4 * q + 1] = d[4 * q + 2] = 0; continue; } const x = D[3 * q], y = D[3 * q + 1], z = D[3 * q + 2], e = (q / N3) | 0, l = x * x + y * y + z * z; if (l > this.peak[e]) this.peak[e] = l; d[4 * q] = half(g * x); d[4 * q + 1] = half(g * y); d[4 * q + 2] = half(g * z); }
+    this.peak = this.peak.map(Math.sqrt); this.tex.needsUpdate = true;
+  }
 
-  // the same displacement for something riding on bulge i (the eyeballs), on the CPU
-  carry(i, p, room, out) {
-    const b = this.b[i]; out.set(0, 0, 0); if (!b || !this.u.uJOn.value) return out;
-    const G = this.u.uJG.value[i], C = this.u.uJC.value[i], d = Math.hypot(p[0] - G.x, p[1] - G.y, p[2] - G.z), s = Math.max(0, Math.min(1, (d - G.w) / C.w)), w = s * s * (3 - 2 * s);
-    out.set(p[0] - C.x, p[1] - C.y, p[2] - C.z).applyMatrix3(this.u.uJM.value[i]).add(this.u.uJU.value[i]).multiplyScalar(w).addScaledVector(this.u.uJV.value[i], s * Math.sin(4.4 * s));
-    const L = out.length(); if (L > 1e-4) out.multiplyScalar(room * Math.tanh(L / room) / L);
+  // the same displacement for something riding on bulge e (the eyeballs), on the CPU
+  carry(e, p, room, out) {
+    const b = this.b[e]; out.set(0, 0, 0); if (!b || !b.live || !this.u.uJOn.value) return out;
+    const g = p.map((v, k) => (v - b.o[k]) / b.L), i = g.map(Math.floor), f = g.map((v, k) => v - i[k]), W = f.map(t => [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6]), cl = (v) => Math.max(0, Math.min(N - 1, v));
+    for (let z = 0; z < 4; z++) for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { const q = 3 * (e * N3 + cl(i[0] + x - 1) + N * cl(i[1] + y - 1) + N2 * cl(i[2] + z - 1)), w = W[0][x] * W[1][y] * W[2][z]; out.x += w * this.D[q]; out.y += w * this.D[q + 1]; out.z += w * this.D[q + 2]; }
+    out.multiplyScalar(this.strength); const L = out.length(); if (L > 1e-4) out.multiplyScalar(room * Math.tanh(L / room) / L);
     return out;
   }
 }
-const DOWN = new THREE.Vector3(0, -1, 0), P0 = new THREE.Quaternion();

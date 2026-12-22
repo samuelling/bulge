@@ -74,14 +74,18 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
    and veins grown as shortest-path trees over the folded surface, bloodshot eyeballs on their
    optic nerves, a pulse, and blood round the exits. "Map" is the grey two-tone map on clean bone.
 
-10. **Jiggle** (`jiggle.js`). Turning the view turns the head in the room, so each bulge is treated
-    as a mass on it: a slow swing from the neck, a faster whip, a volume-keeping stretch along the
-    swing, and a twist that trails the rotation, each a damped spring at 2 to 4 Hz depending on the
-    bulge's size. Gravity points down the screen. Neighbouring bulges drag on each other, and no
-    vertex moves further than the nearest bone. The response to turning is about twice life size, or an
-    unhurried drag would barely stir them. The vertex shader applies it in the picture, shadow
-    and depth passes alike; it is display only and goes to sleep a few seconds after the last turn.
-    Off when the system asks for reduced motion.
+10. **Jiggle** (`jiggle.js`). Turning the view turns the head in the room, and each bulge is filled
+    with tissue that has weight: a lattice of 11 to 16 mm cells (10 nodes a side) solved as a soft
+    solid in the head's frame at 400 steps a second. Springs along edges and diagonals resist shear and stiffen with
+    stretch, a pressure in every cell keeps its volume, internal friction kills short ripples, and
+    density and stiffness vary in 20 mm lumps. Nodes near the gate are held; the rest feel the
+    turning head's inertial forces (1.25 times life size) and gravity down the screen, slap against
+    bone (a distance map of the skull) and press on and stick to neighbouring bulges. The lattice's
+    displacement goes to the GPU as a 3D texture and every pass bends the surface with a cubic
+    B-spline of it. The local change of area drives the skin: crowded skin wrinkles and darkens,
+    pulled skin pales. The folds pressing out through taut skin are a noise pattern, not the
+    subject's own gyri. Display only; asleep a few seconds after the last turn; off when the
+    system asks for reduced motion.
 
 ## What it is not
 
@@ -95,8 +99,8 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
   It is also sheared where it funnelled through an exit, which is why the bulges look gathered.
   Past the mark the bulges are stretched on purpose.
 - Not a real skull. "Bone" is dark T1 signal, and the exits are carved, not found.
-- Not a real anything else. The vessels, the eyeballs' looks, the optic nerves, the pulse and the
-  blood are invented. Only the eyes' positions come from the scan.
+- Not a real anything else. The vessels, the folds under the taut skin, the eyeballs' looks,
+  the optic nerves, the pulse and the blood are invented. Only the eyes' positions come from the scan.
 - Brain extraction is morphological and can fail on scans with poor contrast.
   Step 2 of the guided flow shows the outline, and the workshop has the dials.
 

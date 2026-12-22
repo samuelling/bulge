@@ -11,6 +11,19 @@ const KEY = new THREE.Vector3(-0.44, 0.66, 0.61).normalize();       // the lamp,
 const EXIT_R = { 'left orbit': 17, 'right orbit': 17, nose: 12, 'foramen magnum': 17, 'left ear': 10, 'right ear': 10, face: 34 };
 
 // tileable smooth noise in a box: 8 lattice cells across 64 texels
+const noise = new Float32Array(64 * 64 * 64);
+function n3(x, y, z) {
+  x = (x - Math.floor(x)) * 64 - 0.5; y = (y - Math.floor(y)) * 64 - 0.5; z = (z - Math.floor(z)) * 64 - 0.5;
+  const a = Math.floor(x), b = Math.floor(y), c = Math.floor(z), u = x - a, v = y - b, w = z - c, at = (i, j, k) => noise[(i & 63) + 64 * ((j & 63) + 64 * (k & 63))];
+  const p = (at(a, b, c) * (1 - u) + at(a + 1, b, c) * u) * (1 - v) + (at(a, b + 1, c) * (1 - u) + at(a + 1, b + 1, c) * u) * v, q = (at(a, b, c + 1) * (1 - u) + at(a + 1, b, c + 1) * u) * (1 - v) + (at(a, b + 1, c + 1) * (1 - u) + at(a + 1, b + 1, c + 1) * u) * v;
+  return p + (q - p) * w;
+}
+// how high the folds packed inside a bulge stand under this bit of skin, 0..1 (fold() in shaders.js)
+function foldAt(x, y, z) {
+  x /= 128; y /= 128; z /= 128; const a = 1.4, k = 0.13;
+  const t = Math.min(1, Math.abs(n3(x * 2.5 + k * n3(x * a, y * a, z * a), y * 2.5 + k * n3(x * a + 0.37, y * a + 0.37, z * a + 0.37), z * 2.5 + k * n3(x * a + 0.71, y * a + 0.71, z * a + 0.71)) - 0.5) / 0.13);
+  return t * t * (3 - 2 * t);
+}
 function noiseTexture() {
   const N = 64, L = 8, lat = new Float32Array(L * L * L); let sd = 1234567;
   for (let i = 0; i < lat.length; i++) { sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff; lat[i] = (sd >> 8 & 0xffff) / 65535; }
@@ -19,7 +32,7 @@ function noiseTexture() {
     const X = x / N * L, Y = y / N * L, Z = z / N * L, a = X | 0, b = Y | 0, c = Z | 0, u = f(X - a), v = f(Y - b), w = f(Z - c);
     const m = (p, q, t) => p + (q - p) * t;
     const n = m(m(m(at(a, b, c), at(a + 1, b, c), u), m(at(a, b + 1, c), at(a + 1, b + 1, c), u), v), m(m(at(a, b, c + 1), at(a + 1, b, c + 1), u), m(at(a, b + 1, c + 1), at(a + 1, b + 1, c + 1), u), v), w);
-    d[i] = THREE.DataUtils.toHalfFloat(Math.max(0, Math.min(1, 0.5 + (n - 0.5) * 1.15)));
+    d[i] = THREE.DataUtils.toHalfFloat(noise[i] = Math.max(0, Math.min(1, 0.5 + (n - 0.5) * 1.15)));
   }
   const t = new THREE.Data3DTexture(d, N, N, N);
   t.format = THREE.RedFormat; t.type = THREE.HalfFloatType; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
@@ -141,7 +154,7 @@ export class Viewer {
   clear() {
     for (const k of ['brain', 'skull', 'vessels']) if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k].material.dispose(); this[k] = null; }
     for (const e of this.eyes || []) { this.scene.remove(e); e.geometry.dispose(); e.material.dispose(); }
-    this.eyes = []; this.ves = null; this.jig = null; this.exitsC = null;
+    this.eyes = []; this.ves = null; this.lobe = null; this.jig = null; this.exitsC = null;
     this.seq = { skull: { frames: [], stats: [], radii: [], mid: [], half: [] }, free: { frames: [], stats: [], radii: [], mid: [], half: [] } };
     this.active = 'skull'; this.area0 = null;
   }
@@ -177,7 +190,7 @@ export class Viewer {
     let r2 = 0;
     for (let i = 0; i < sp.length; i++) sp[i] = (head.skullPos[i] + 32768) * q.step + q.lo[i % 3] - c[i % 3];
     for (let i = 0; i < sp.length; i += 3) r2 = Math.max(r2, sp[i] * sp[i] + sp[i + 1] * sp[i + 1] + sp[i + 2] * sp[i + 2]);
-    this.skullR = Math.sqrt(r2); this.jiggle.setSkull(sp); this.jiggle.fresh = true;
+    this.skullR = Math.sqrt(r2); this.jiggle.reset(); this.jigFor = null; this.jiggle.setSkull(sp);
     this.box = { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] };
     for (let i = 0; i < sp.length; i += 3) for (let k = 0; k < 3; k++) { const v = sp[i + k]; if (v < this.box.lo[k]) this.box.lo[k] = v; if (v > this.box.hi[k]) this.box.hi[k] = v; }
     const sg = new THREE.BufferGeometry();
@@ -298,14 +311,16 @@ export class Viewer {
     this.dirty = true;
   }
 
-  // tell the jiggle which cortex hangs free at keyframe f, and how big each bulge is
+  // tell the jiggle where the cortex is at keyframe f
   _shapeJiggle(f) {
-    const h = this.head, J = this.jiggle; if (!this.jig) return;
-    if (this.active === 'free') J.shapeFree(this.pos, this.jig);
-    else if (h.who && h.exitsAt) {
-      if (!this.exitsC) this.exitsC = h.exitsAt.filter(e => e.gate).map(e => ({ name: e.name, gate: e.gate.map((v, k) => v - h.centre[k]), at: e.at.map((v, k) => v - h.centre[k]) }));
-      J.shape(this.pos, h.who, h.when, this.exitsC, f, this.jig);
-    } else { this.jig.fill(0); J.sizes([], false); }
+    const h = this.head, J = this.jiggle, free = this.active === 'free'; if (!this.jig) return;
+    if (!free && !this.exitsC && h.exitsAt) this.exitsC = h.exitsAt.filter(e => e.gate).map(e => ({ name: e.name, gate: e.gate.map((v, k) => v - h.centre[k]), at: e.at.map((v, k) => v - h.centre[k]) }));
+    const can = free ? this.frames.length > 1 && !!h.who : h.who && this.exitsC;
+    if (!can) { if (J.ready) J.reset(); this.jigFor = null; this.jig.fill(0); }
+    else {
+      if (this.jigFor !== this.active) { const K = this.frames.length, at = (k) => { const F = this.frames[k], q = h.quant, p = new Float32Array(F.length); for (let i = 0; i < p.length; i++) p[i] = (F[i] + 32768) * q.step + q.lo[i % 3] - h.centre[i % 3]; return p; }; J.prepare(free ? [at(0), at(K - 1)] : [at(K - 1)], h.brainTri, free ? null : h.who, h.when, this.exitsC); this.jigFor = this.active; }
+      J.shape(this.pos, f, this.jig);
+    }
     this.brain.geometry.attributes.jig.needsUpdate = true;
   }
   _vesselJiggle() {
@@ -327,7 +342,7 @@ export class Viewer {
   }
 
   // vertex normals, and how far each vertex's patch of sheet has been stretched since frame 0
-  _shade() {
+  _normals() {
     const p = this.pos, n = this.nrm, tri = this.head.brainTri, ar = this.area;
     n.fill(0); ar.fill(0);
     for (let t = 0; t < tri.length; t += 3) {
@@ -343,12 +358,21 @@ export class Viewer {
       const l = Math.sqrt(n[i] * n[i] + n[i + 1] * n[i + 1] + n[i + 2] * n[i + 2]) || 1;
       n[i] /= l; n[i + 1] /= l; n[i + 2] /= l;
     }
+  }
+  _shade() {
+    this._normals(); const ar = this.area;
     if (!this.area0) {
       if (this.t === 0) { this.area0 = Float32Array.from(ar); for (let i = 0; i < ar.length; i++) if (!(this.area0[i] > 1e-6)) this.area0[i] = 1e-6; }
       else { const keep = this.t; this.setT(0); this.setT(keep); return; }
     }
     const a0 = this.area0, th = this.thin;
     for (let i = 0; i < th.length; i++) { const s = ar[i] / a0[i]; th[i] = s <= 2 ? 0 : s >= 9 ? 1 : (s - 2) / 7; }
+    // the folds inside push the stretched skin into low lobes
+    if (!this.hasRest || this.shade === 'map') return;
+    if (!this.lobe) { const r = this.rest; this.lobe = new Float32Array(th.length); for (let i = 0; i < th.length; i++) this.lobe[i] = 2.4 * (Math.sqrt(foldAt(r[3 * i], r[3 * i + 1], r[3 * i + 2])) - 0.75); }
+    const p = this.pos, n = this.nrm; let any = false;
+    for (let i = 0; i < th.length; i++) { if (!th[i]) continue; const w = Math.min(1, th[i] / 0.42), l = w * w * (3 - 2 * w) * this.lobe[i], o = 3 * i; p[o] += l * n[o]; p[o + 1] += l * n[o + 1]; p[o + 2] += l * n[o + 2]; any = true; }
+    if (any) this._normals();
   }
 
   statAt(t) {
@@ -376,7 +400,7 @@ export class Viewer {
   // 'natural': living cortex with its vessels, wet, blood on the bone. 'map': the clean grey two-tone
   // curvature map used on inflated surfaces in papers, on clean bone.
   setShade(mode) {
-    this.shade = mode === 'map' ? 'map' : 'natural';
+    const before = this.shade; this.shade = mode === 'map' ? 'map' : 'natural'; if (this.shade !== before && this.head) this.setT(this.t);
     this.u.uGore.value = this.shade === 'map' ? 0 : 1;
     if (this.vessels) { const on = this.shade !== 'map', was = this.vessels.visible; this.vessels.visible = on; if (on && !was) this.setT(this.t); }
     if (!this.brainMat) return;

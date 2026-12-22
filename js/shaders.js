@@ -45,10 +45,10 @@ varying vec3 vN; varying vec3 vP; varying vec3 vW;
 export const BRAIN_VS = VS_HEAD + JIGGLE_GLSL + `
 attribute float curv; attribute float thin; attribute vec3 rest;
 uniform float uPulse;
-varying float vC; varying float vT; varying vec3 vR;
+varying float vS; varying float vC; varying float vT; varying vec3 vR;
 void main() {
   vC = curv; vT = thin; vR = rest;
-  vec3 n = normal, p = jiggle(position + normal * uPulse * thin, n);
+  vec3 n = normal, p = jiggle(position + normal * uPulse * thin, n); vS = jArea;
   vW = p; vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vP = mv.xyz; vN = normalMatrix * n;
   gl_Position = projectionMatrix * mv;
@@ -56,7 +56,12 @@ void main() {
 
 export const BRAIN_FS = COMMON + `
 uniform vec3 uGyr; uniform vec3 uSulc; uniform float uEdge;
-varying float vC; varying float vT; varying vec3 vR;
+varying float vS; varying float vC; varying float vT; varying vec3 vR;
+// The brain packed inside a bulge, pressing out through the skin: 0 along the furrows between folds, rising to
+// 1 on their backs. (foldAt in viewer.js is the same thing, and moves the surface itself.)
+float fold(vec3 m) { vec3 q = m * 2.5 + 0.13 * vec3(n3(m * 1.4), n3(m * 1.4 + 0.37), n3(m * 1.4 + 0.71)); return smoothstep(0.0, 0.13, abs(n3(q) - 0.5)); }
+// tilt a normal by a relief given in mm
+vec3 relief(vec3 N, float h) { vec3 a = dFdx(vP), b = dFdy(vP), r1 = cross(b, N), r2 = cross(N, a); float d = dot(a, r1); return normalize(abs(d) * N - sign(d) * (dFdx(h) * r1 + dFdy(h) * r2)); }
 // thin crooked lines: where a warped noise crosses its middle
 float web(vec3 p, float w) { vec3 q = p + 0.09 * vec3(n3(p * 1.9), n3(p * 1.9 + 0.37), n3(p * 1.9 + 0.71)); float n = n3(q); float g = fwidth(n) + 1e-4; return 1.0 - smoothstep(0.0, w + 1.3 * g, abs(n - 0.5)); }
 void main() {
@@ -79,6 +84,12 @@ void main() {
   taut = mix(taut, vec3(0.150, 0.020, 0.050), smoothstep(0.54, 0.72, blot) * 0.75);      // bruising
   taut = mix(taut, vec3(0.56, 0.35, 0.21), smoothstep(0.47, 0.27, blot) * 0.50);       // bloodless, yellowed patches
   float st = smoothstep(0.0, 0.42, thin);
+  // what the jiggle is doing to the skin just here: crowded skin wrinkles and goes dark, pulled skin pales and
+  // lies tight over the folds underneath
+  float crowd = smoothstep(0.98, 0.66, vS) * st, pull = smoothstep(1.03, 1.55, vS) * st;
+  float fo = fold(m), furrow = 1.0 - fo, back01 = smoothstep(0.35, 1.0, fo);
+  taut = mix(taut * mix(1.0, 0.42, furrow), taut * 0.55 + vec3(0.30, 0.150, 0.115), back01 * mix(0.62, 0.85, pull));
+  taut = mix(taut, vec3(0.62, 0.37, 0.29), pull * 0.45 * back01); taut *= mix(1.0, 0.62, crowd);
   vec3 base = mix(folded, taut, st);
   // capillaries, in the cortex's own coordinates so they spread as it stretches
   float dens = smoothstep(0.30, 0.62, n3(m * 1.7 + 0.5));
@@ -86,7 +97,9 @@ void main() {
   base = mix(base, vec3(0.20, 0.006, 0.014), clamp(cap, 0.0, 1.0) * mix(0.20, 0.62, st));
   // small wet unevenness
   float e = 0.004; vec3 dn = vec3(n3(m * 6.0 + vec3(e, 0.0, 0.0)), n3(m * 6.0 + vec3(0.0, e, 0.0)), n3(m * 6.0 + vec3(0.0, 0.0, e))) - n3(m * 6.0);
-  vec3 Nb = normalize(N + (mat3(viewMatrix) * dn) * mix(1.5, 0.5, st));
+  float wr = crowd > 0.01 ? abs(n3(m * vec3(9.0, 9.0, 4.0) + 0.05 * n3(m * 8.0)) - 0.5) * 2.0 : 0.0;
+  vec3 Nb = relief(N, st * (0.9 + 0.8 * pull) * sqrt(fo + 0.02) + 2.6 * crowd * wr);
+  Nb = normalize(Nb + (mat3(viewMatrix) * dn) * mix(1.5, 0.5, st));
   float ndv = max(dot(Nb, V), 0.0), ndl = dot(Nb, uKey), sh = shadow(dot(N, uKey));
   // light bleeds through tissue: red reaches round the terminator further than green and blue
   vec3 wrap = mix(vec3(0.22, 0.10, 0.08), vec3(0.50, 0.13, 0.09), st);
