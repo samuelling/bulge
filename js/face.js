@@ -61,11 +61,17 @@ export class FaceRig {
   _look() {
     const v = this.video; if (!this.net || v.readyState < 2 || v.currentTime === this.lastT) return;
     // on a slow machine leave as much time for drawing as the tracker took
-    const now = performance.now(); if (now - (this.done || 0) < 0.8 * (this.cost || 0)) return; this.lastT = v.currentTime; let r;
-    try { r = this.net.detectForVideo(v, now); }
+    const now = performance.now(); if (now - (this.done || 0) < 0.8 * (this.cost || 0)) return; this.lastT = v.currentTime; let r, from = v;
+    if (this.over) {
+      // hold this frame: the tracker takes its time, and by then the video has moved on
+      const w = v.videoWidth, h = v.videoHeight, F = this.frames || (this.frames = [0, 1].map(() => document.createElement('canvas'))); from = F[this.flip = 1 - (this.flip || 0)];
+      if (from.width !== w || from.height !== h) { from.width = w; from.height = h; } from.getContext('2d').drawImage(v, 0, 0, w, h);
+    }
+    try { r = this.net.detectForVideo(from, now); }
     catch (e) { if (this.retried) throw e; this.retried = true; console.warn('tracker stumbled, using the CPU', e); this.net = null; this._remake().then(n => { this.net = n; }); return; }
     this.done = performance.now(); this.cost = this.done - now; this.take(r, now, v.videoWidth, v.videoHeight);
-    if (this.over) this._paint();
+    // the picture goes up together with the skull that belongs to it: the viewer calls this as it draws
+    this.p.show = this.over ? () => this._paint(from) : null;
   }
 
   // one reading of the face
@@ -104,8 +110,8 @@ export class FaceRig {
   }
 
   // the picture itself, from the very frame the pose came from, and now and then how bright it is
-  _paint() {
-    const c = this.back, v = this.video, w = v.videoWidth, h = v.videoHeight; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  _paint(v) {
+    const c = this.back, w = v.width, h = v.height; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const x = c.getContext('2d'); x.setTransform(-1, 0, 0, 1, w, 0); x.drawImage(v, 0, 0, w, h);
     if (!this.p.lm || (this.beat = (this.beat || 0) + 1) % 8 !== 1) return;
     const n = 12, t = this.t1 || (this.t1 = Object.assign(document.createElement('canvas'), { width: 2 * n, height: n })), g = t.getContext('2d', { willReadFrequently: true }), f = this.p.lm, x0 = Math.min(f[234].x, f[454].x) * w, x1 = Math.max(f[234].x, f[454].x) * w, y0 = f[10].y * h, y1 = f[152].y * h;

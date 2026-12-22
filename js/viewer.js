@@ -407,6 +407,7 @@ export class Viewer {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight, f = Math.max(w / p.over[0], h / p.over[1]), fov = 2 * Math.atan(Math.tan(63 * Math.PI / 360) * h / (p.over[1] * f)) * 180 / Math.PI;
       if (!this._over || Math.abs(C.fov - fov) > 1e-3) { this._over = true; C.fov = fov; this.resize(); }
       this.canvas.style.opacity = gone || (!seen && s.fresh) ? 0 : 1;
+      if (p.show) { p.show(); p.show = null; }
       if (p.near) { cam.copy(p.near.q).multiply(this.toFace).invert(); at.copy(p.near.at); this._onHead(p, s, k); } else at.copy(s.at);
       at.multiplyScalar(this.marks.iod / 63);
     } else {
