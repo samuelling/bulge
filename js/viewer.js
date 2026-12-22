@@ -6,6 +6,7 @@ import { OrbitControls } from '../vendor/OrbitControls.js';
 import { growVessels, layVessels } from './vessels.js';
 import * as SH from './shaders.js';
 import { Jiggle } from './jiggle.js';
+import { findJaw, landmarks } from './jaw.js';
 
 const KEY = new THREE.Vector3(-0.44, 0.66, 0.61).normalize();       // the lamp, in view space
 const EXIT_R = { 'left orbit': 17, 'right orbit': 17, nose: 12, 'foramen magnum': 17, 'left ear': 10, 'right ear': 10, face: 34 };
@@ -53,7 +54,7 @@ export class Viewer {
     this.controls.minDistance = 120; this.controls.maxDistance = 2500;
     this.controls.addEventListener('start', () => { this.userMoved = true; });
     this.userZoom = 1; this.autoDist = 600; this.dir = new THREE.Vector3(-0.62, 0.76, 0.06).normalize();
-    canvas.addEventListener('wheel', () => { this.zoomTouched = true; }, { passive: true });
+    canvas.addEventListener('wheel', (e) => { this.zoomTouched = true; if (this.puppet) this._zoom = Math.max(0.5, Math.min(2.5, this._zoom * Math.exp(-0.0015 * e.deltaY))); }, { passive: true });
     canvas.addEventListener('touchstart', (e) => { if (e.touches.length > 1) this.zoomTouched = true; }, { passive: true });
     this.seq = { skull: { frames: [], stats: [], radii: [], mid: [], half: [] }, free: { frames: [], stats: [], radii: [], mid: [], half: [] } };
     this.active = 'skull'; this.t = 0; this.skullMode = 'bone'; this.shade = 'natural';
@@ -87,10 +88,10 @@ export class Viewer {
     this.lamp = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
     this.u = {
       tAO: { value: this.rtBlur.texture }, tShadow: { value: this.rtShadow.depthTexture }, tNoise: { value: noiseTexture() }, uShadowM: { value: new THREE.Matrix4() },
-      uRes: { value: new THREE.Vector2(1, 1) }, uKey: { value: KEY }, uFx: { value: 1 }, uGore: { value: 1 }, uPulse: { value: 0 }, ...this.jiggle.u,
+      uRes: { value: new THREE.Vector2(1, 1) }, uKey: { value: KEY }, uFx: { value: 1 }, uGore: { value: 1 }, uPulse: { value: 0 }, uJaw: { value: new THREE.Matrix4() }, ...this.jiggle.u,
     };
-    this.depthMat = new THREE.ShaderMaterial({ vertexShader: SH.DEPTH_VS, fragmentShader: SH.DEPTH_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uCut: { value: 0 }, uCutAt: { value: 0 } } });
-    this.shadowMat = new THREE.ShaderMaterial({ vertexShader: SH.SHADOW_VS, fragmentShader: SH.SHADOW_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uCut: { value: 0 }, uPlane: { value: new THREE.Vector4() } } });
+    this.depthMat = new THREE.ShaderMaterial({ vertexShader: SH.DEPTH_VS, fragmentShader: SH.DEPTH_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uJaw: this.u.uJaw, uCut: { value: 0 }, uCutAt: { value: 0 } } });
+    this.shadowMat = new THREE.ShaderMaterial({ vertexShader: SH.SHADOW_VS, fragmentShader: SH.SHADOW_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uJaw: this.u.uJaw, uCut: { value: 0 }, uPlane: { value: new THREE.Vector4() } } });
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const quad = (fs, uniforms) => { const s = new THREE.Scene(), m = new THREE.Mesh(tri, new THREE.ShaderMaterial({ vertexShader: SH.QUAD_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })); m.frustumCulled = false; s.add(m); return { s, u: uniforms }; };
     this.qAO = quad(SH.AO_FS, { tDepth: { value: this.rtDepth.depthTexture }, uInv: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() } });
@@ -145,7 +146,7 @@ export class Viewer {
     this.camera.aspect = w / h;
     // keep the subject centred in the space the top bar and the dock leave free
     const top = this.insetTop || 0, bottom = this.insetBottom || 0;
-    this.camera.setViewOffset(w, h, 0, (bottom - top) / 2, w, h);
+    this.camera.setViewOffset(w, h, 0, this.puppet && this.puppet.over ? 0 : (bottom - top) / 2, w, h);
     this.freeH = Math.max(120, h - top - bottom); this.fullH = h;
     this.camera.updateProjectionMatrix();
     this.dirty = true;
@@ -154,7 +155,7 @@ export class Viewer {
   clear() {
     for (const k of ['brain', 'skull', 'vessels']) if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k].material.dispose(); this[k] = null; }
     for (const e of this.eyes || []) { this.scene.remove(e); e.geometry.dispose(); e.material.dispose(); }
-    this.eyes = []; this.ves = null; this.lobe = null; this.jig = null; this.exitsC = null;
+    this.eyes = []; this.marks = null; this.jawAt = null; this.u.uJaw.value.identity(); this.ves = null; this.lobe = null; this.jig = null; this.exitsC = null;
     this.seq = { skull: { frames: [], stats: [], radii: [], mid: [], half: [] }, free: { frames: [], stats: [], radii: [], mid: [], half: [] } };
     this.active = 'skull'; this.area0 = null;
   }
@@ -328,17 +329,73 @@ export class Viewer {
     for (let i = 0; i < v.m; i++) { const s = v.src[i * 6 + 2] * 2; for (let q = 0; q < 4; q++) { a[8 * i + 2 * q] = j[s]; a[8 * i + 2 * q + 1] = j[s + 1]; } }
     this.vessels.geometry.attributes.jig.needsUpdate = true;
   }
-  // the eyeballs ride on their bulges, and loll
+  // the eyeballs ride on their bulges, and loll; with a face to follow they look where it looks
   _rideEyes() {
-    if (!this.exitsC) return;
-    const D = new THREE.Vector3(), g = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+    const D = new THREE.Vector3(), g = new THREE.Vector3(), w = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), s = this.puppet && this.pp;
     this.eyes.forEach((m, i) => {
       const d = m.userData; if (!m.visible || !d.p) return;
-      const b = this.exitsC.findIndex(e => e.name === (i ? 'right orbit' : 'left orbit')); if (b < 0) return;
-      this.jiggle.carry(b, d.p, Math.max(0.01, this.jiggle.room(...d.p)), D).multiplyScalar(d.loose);
-      m.position.set(d.p[0] + D.x, d.p[1] + D.y, d.p[2] + D.z);
-      g.set(...d.g).addScaledVector(D, 0.035).normalize(); m.quaternion.setFromUnitVectors(Y, g);
+      const b = this.exitsC ? this.exitsC.findIndex(e => e.name === (i ? 'right orbit' : 'left orbit')) : -1; D.set(0, 0, 0);
+      if (b >= 0) this.jiggle.carry(b, d.p, Math.max(0.01, this.jiggle.room(...d.p)), D).multiplyScalar(d.loose);
+      g.set(...d.g).addScaledVector(D, 0.035).normalize();
+      if (s) {
+        const up = s.up + 1.05 * s.shut[i]; w.set(Math.sin(s.side) * Math.cos(up), Math.cos(s.side) * Math.cos(up), Math.sin(up)).applyQuaternion(this.unlevel);
+        g.lerp(w, 0.93 * s.on).normalize(); D.addScaledVector(g, 4.5 * s.pop * s.on);
+      }
+      m.position.set(d.p[0] + D.x, d.p[1] + D.y, d.p[2] + D.z); m.quaternion.setFromUnitVectors(Y, g);
     });
+  }
+
+  // ---------- following a face ----------
+  // p: what face.js reads off the webcam, or null to let go. Turning the head is done by moving the camera round
+  // it, so that lamp, "down" and the tissue's inertia all come out as if the head had moved.
+  setPuppet(p) {
+    const had = this.puppet; this.puppet = p; this.controls.enabled = !p;
+    if (p && !had) { this.pp = null; this._pt = 0; this._zoom = 1; this._findJaw(); }
+    if (had && !p) { this.u.uJaw.value.identity(); this.camera.fov = 32; this._over = false; this.resize(); this.userMoved = false; this.zoomTouched = false; this.setView('front'); if (this.head) this._placeEyes(); this.jiggle.wake = true; }
+  }
+  _findJaw() {
+    if (!this.head || this.jawAt || !this.stats.length) return;
+    const c = this.head.centre, eyes = (this.seq.skull.stats[0].eyes || []).map(e => e.p.map((v, k) => v - c[k])), ex = (this.head.exitsAt || []).map(e => ({ name: e.name, at: e.at.map((v, k) => v - c[k]) }));
+    const M = this.marks = landmarks(ex, eyes.length === 2 ? eyes : null) || { eye: [0, 86, -30], ear: [0, 8, -53], iod: 63, size: 1, tip: 0, guess: true };
+    M.tip = Math.max(-0.35, Math.min(0.35, M.tip));
+    this.jawAt = M.guess ? { none: true } : findJaw(this.skull.geometry.attributes.position.array, this.head.skullTri, M);
+    if (this.jawAt.jaw) this.skull.geometry.setAttribute('jaw', new THREE.BufferAttribute(this.jawAt.jaw, 1));
+    // scan axes -> level head -> the tracker's axes (x to the subject's left, y up, z out of the face)
+    const L = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -M.tip), B = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)));
+    this.unlevel = L.clone().invert(); this.toFace = B.multiply(L);
+    // where the tracker's origin sits in this head: 26 mm below and 28 mm behind the middle of the eyes
+    this.origin = new THREE.Vector3(...M.eye).sub(new THREE.Vector3(0, 26, 28).multiplyScalar(M.iod / 63).applyQuaternion(this.toFace.clone().invert()));
+  }
+  _follow(dt) {
+    const p = this.puppet, C = this.camera, V3 = THREE.Vector3; this._findJaw(); if (!this.toFace) return null;
+    if (!this.pp) this.pp = { q: new THREE.Quaternion(), at: new V3(), jaw: 0, slide: 0, side: 0, up: 0, shut: [0, 0], pop: 0, on: 0, last: null, v: new V3(), fresh: true };
+    const s = this.pp, k = (tau) => 1 - Math.exp(-dt / tau), a = k(p.over ? 0.022 : 0.04), ease = (n, to, tau) => { s[n] += (to - s[n]) * k(tau); };
+    // nobody there: hold still a moment, then turn back to face the front
+    const seen = p.seen, gone = !seen && performance.now() - p.seenAt > 700;
+    if (seen) { if (s.fresh) { s.q.copy(p.q); s.at.copy(p.at); s.fresh = false; } else { s.q.slerp(p.q, a); s.at.lerp(p.at, a); } }
+    else if (gone && !p.over) { s.q.slerp(new THREE.Quaternion(), k(0.5)); s.at.lerp(new V3(), k(0.5)); }
+    ease('jaw', seen ? p.jaw : 0, 0.03); ease('slide', seen ? p.slide : 0, 0.05); ease('side', seen ? p.side : 0, 0.035); ease('up', seen ? p.up : 0, 0.035); ease('pop', seen ? p.pop : 0, 0.07); ease('on', gone ? 0 : 1, 0.25);
+    for (let i = 0; i < 2; i++) s.shut[i] += ((seen ? p.shut[i] : 0) - s.shut[i]) * k(0.03);
+    const V = s.q.clone().multiply(this.toFace), inv = V.clone().invert(), at = new V3();
+    if (p.over) {
+      // on the picture: the tracker assumes a camera 63 degrees high, and the picture is cropped to fill the screen
+      const w = this.canvas.clientWidth, h = this.canvas.clientHeight, f = Math.max(w / p.over[0], h / p.over[1]), fov = 2 * Math.atan(Math.tan(63 * Math.PI / 360) * h / (p.over[1] * f)) * 180 / Math.PI;
+      if (!this._over || Math.abs(C.fov - fov) > 1e-3) { this._over = true; C.fov = fov; this.resize(); }
+      at.copy(s.at).multiplyScalar(this.marks.iod / 63 / 1.1);
+    } else {
+      if (this._over) { this._over = false; C.fov = 32; this.resize(); }
+      const mid = new V3(...(this._lerp('mid', this.t) || [0, 0, 0])), want = 1.16 * this._wantDist() / this._zoom; if (!this._mid) { this._mid = mid.clone(); this._dist = want; }
+      this._mid.lerp(mid, k(0.13)); this._dist += (want - this._dist) * k(0.13);
+      const lim = 0.17 * this._dist, soft = (v, m) => m * Math.tanh(v / m);
+      at.copy(this.origin).sub(this._mid).applyQuaternion(this.toFace).add(new V3(soft(s.at.x, lim), soft(s.at.y, 0.7 * lim), soft(s.at.z, 1.3 * lim) - this._dist));
+    }
+    C.quaternion.copy(inv); C.position.copy(this.origin).sub(at.applyQuaternion(inv)); C.updateMatrixWorld();
+    // the jaw turns on its joint and slides forward as it opens
+    const J = this.jawAt; if (J && J.hinge) { const o = s.jaw, h = J.hinge, r = new THREE.Matrix4().makeRotationX(-0.47 * o), z = new THREE.Matrix4().makeRotationZ(0.11 * s.slide); this.u.uJaw.value.makeTranslation(0, h.y + 5 * o, h.z - 3 * o).multiply(z).multiply(r).multiply(new THREE.Matrix4().makeTranslation(0, -h.y, -h.z)); }
+    // how the middle of the head has sped up, for the tissue (depth is the shakiest reading, so it counts half)
+    const now = new V3().copy(this.origin).negate().applyQuaternion(V).add(s.at), shove = new V3();
+    if (s.last && seen) { const v = now.clone().sub(s.last).divideScalar(dt); v.z *= 0.5; shove.copy(v).sub(s.v); s.v.copy(v); } else s.v.set(0, 0, 0);
+    s.last = now; return shove;
   }
 
   // vertex normals, and how far each vertex's patch of sheet has been stretched since frame 0
@@ -422,22 +479,28 @@ export class Viewer {
   _tick() {
     // ease the camera distance toward what frames the current bulge, unless the user has zoomed
     const at = performance.now(), ease = 1 - Math.exp(-Math.min(1000, at - (this._at || at)) / 130); this._at = at;
-    if (this.head && !this.zoomTouched) {
-      const m = this._lerp('mid', this.t);
-      if (m) { const d = new THREE.Vector3(...m).sub(this.controls.target); if (d.lengthSq() > 0.05) { d.multiplyScalar(ease); this.controls.target.add(d); this.camera.position.add(d); this.dirty = true; } }
-      const want = this._wantDist(), cur = this.camera.position.distanceTo(this.controls.target);
-      if (Math.abs(want - cur) > 0.5) { this._place(cur + (want - cur) * ease, false); this.dirty = true; }
+    const now = at, dt = Math.max(0.001, Math.min(0.1, (now - (this._jt || now - 16)) / 1000)); this._jt = now;
+    let turned = false, shove = null; const pup = this.puppet && this.head && this.stats.length;
+    if (pup) { shove = this._follow(dt); turned = true; }
+    else {
+      if (this.head && !this.zoomTouched) {
+        const m = this._lerp('mid', this.t);
+        if (m) { const d = new THREE.Vector3(...m).sub(this.controls.target); if (d.lengthSq() > 0.05) { d.multiplyScalar(ease); this.controls.target.add(d); this.camera.position.add(d); this.dirty = true; } }
+        const want = this._wantDist(), cur = this.camera.position.distanceTo(this.controls.target);
+        if (Math.abs(want - cur) > 0.5) { this._place(cur + (want - cur) * ease, false); this.dirty = true; }
+      }
+      turned = this.controls.update();
     }
-    const turned = this.controls.update(), now = performance.now();
-    const wob = this.head ? this.jiggle.step(this._view().copy(this.camera.quaternion).invert(), Math.max(0.001, Math.min(0.1, (now - (this._jt || now - 16)) / 1000))) : false; this._jt = now;
-    if (wob) this._rideEyes();
+    const wob = this.head ? this.jiggle.step(this._view().copy(this.camera.quaternion).invert(), dt, shove) : false;
+    if (wob || pup) this._rideEyes();
     const moved = turned || this.dirty || wob;
     // the stretched parts throb, twice a beat like a pulse; redrawn at 30 a second so a phone can keep up
     let beat = false;
     if (this.head && !this.still && this.shade !== 'map' && this.active === 'skull' && this.t > 0.04 && this.throb !== false && now - (this._last || 0) > 32) {
       const p = (now / 1000 * 1.05) % 1, b = Math.exp(-(((p - 0.12) / 0.07) ** 2)) + 0.55 * Math.exp(-(((p - 0.36) / 0.09) ** 2));
-      this.u.uPulse.value = 1.15 * b; beat = true;
+      this._beat = 1.15 * b; beat = true;
     }
+    this.u.uPulse.value = (this._beat || 0) + (pup && this.pp && this.shade !== 'map' ? 2.4 * this.pp.pop * this.pp.on : 0);
     if (moved || beat) {
       this._render(moved); this.dirty = false;
       // a device that cannot keep up loses sharpness first, then the shadows

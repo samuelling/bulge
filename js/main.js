@@ -1,6 +1,7 @@
 import { Viewer } from './viewer.js';
 import { packBundle, unpackBundle } from './core/pack.js';
 import { DEFAULTS } from './core/pipeline.js';
+import { FaceRig } from './face.js';
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -177,8 +178,26 @@ function applyParams() {
   if (P.get('still')) viewer.throb = false;
   if (P.get('jiggle')) { viewer.jiggle.strength = Math.max(0, Math.min(2.5, +P.get('jiggle') || 0)); viewer.jiggle.on = viewer.jiggle.strength > 0; }
   if (P.get('t')) setT(+P.get('t'));
+  if (P.get('over')) $('camSeg').querySelector('[data-v=over]').click();
+  if (P.get('cam')) startCam();
   if (P.get('play') || (!location.search && !viewer.still)) setTimeout(() => { if (S.t === 0 && !S.busy && $('flow').hidden && $('about').hidden) startPlay(); }, 1100);
 }
+
+// ---------- your face drives the skull ----------
+const cam = new FaceRig($('camVid'), $('cam'), (msg, f) => { $('camMsg').textContent = msg || ''; $('camBarBox').hidden = f === undefined || f >= 1; if (f !== undefined) $('camBar').style.width = (f * 100).toFixed(0) + '%'; });
+window.cam = cam; let camWanted = false;
+function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; }
+async function startCam() {
+  camWanted = true; $('camBox').hidden = $('viewSeg').hidden = false; $('btnCam').classList.add('on'); $('btnCam').setAttribute('aria-pressed', 'true');
+  try { await cam.start(); if (camWanted && cam.on) { viewer.setPuppet(cam.p); $('viewSeg').hidden = true; showOver(); } } catch (e) { camWanted = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
+}
+function stopCam() { camWanted = false; cam.stop(); viewer.setPuppet(null); showOver(); $('camBox').hidden = true; $('viewSeg').hidden = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
+$('btnCam').addEventListener('click', () => (camWanted ? stopCam() : startCam()));
+$('camStop').addEventListener('click', stopCam);
+$('camCentre').addEventListener('click', () => cam.recentre());
+segmented('camSeg', (v) => { cam.over = v === 'over'; showOver(); });
+// the camera goes off whenever the page is out of sight
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (cam.on) cam.stop(); } else if (camWanted && !cam.on) startCam(); });
 
 // ---------- worker ----------
 let worker = null;

@@ -188,13 +188,14 @@ export class Jiggle {
     }
   }
 
-  // view: the rotation that takes head coordinates to the viewer's. Returns whether the picture has changed.
-  step(view, dt) {
+  // view: the rotation that takes head coordinates to the viewer's. shove: how much the head's own speed has
+  // changed since last time (mm/s, viewer's axes), if it moves about as well. Returns whether the picture has changed.
+  step(view, dt, shove) {
     if (!this.on || !this.ready || !this.b.some(Boolean)) { this.u.uJOn.value = 0; this.fresh = true; this.active = false; return false; }
     if (this.dueShape && (!this.built || performance.now() - this.built > 90)) this._build();
     if (!this.nodes || !this.nodes.length) { this.u.uJOn.value = 0; this.R.copy(view); this.fresh = false; this.active = false; return false; }
     if (this.fresh) { this.R.copy(view); this.om.set(0, 0, 0); this.D.fill(0); this.W.fill(0); this.fresh = false; this.wake = true; this.settle = true; }
-    const still = this.R.angleTo(view) < 1e-4;
+    const still = this.R.angleTo(view) < 1e-4 && !(shove && shove.lengthSq() > 4);
     if (still && !this.active && !this.wake) return false;
     this.wake = false; this.u.uJOn.value = 1; dt = Math.min(dt, 0.066);
     // the head turns to where the view is, but no faster than a neck could take
@@ -203,8 +204,9 @@ export class Jiggle {
     // spin in the head's own axes, eased a little because fingers and mice stutter
     const om = new THREE.Vector3(dq.x, dq.y, dq.z).multiplyScalar(2 * (this.free ? 0.45 : HEFT) / dt).applyQuaternion(toHead).lerp(this.om, still ? 0.4 : 0.35), g = new THREE.Vector3(0, -1, 0).applyQuaternion(toHead); g.z += 1; g.multiplyScalar(this.free ? 0 : GRAVITY);
     const { D, W, X, M, F, nodes, sI, sJ, sD, sK, sL, sB, cI, cP, cL, cJ, bone } = this, ox = om.x, oy = om.y, oz = om.z, ax = this.om.x - ox, ay = this.om.y - oy, az = this.om.z - oz;
-    // a change of spin leaves the tissue behind
-    for (let a = 0; a < nodes.length; a++) { const i = 3 * nodes[a], x = X[i] + D[i], y = X[i + 1] + D[i + 1], z = X[i + 2] + D[i + 2]; W[i] += ay * z - az * y; W[i + 1] += az * x - ax * z; W[i + 2] += ax * y - ay * x; }
+    // a change of spin, or of speed, leaves the tissue behind
+    const sv = shove ? shove.clone().clampLength(0, 260).applyQuaternion(toHead) : new THREE.Vector3();
+    for (let a = 0; a < nodes.length; a++) { const i = 3 * nodes[a], x = X[i] + D[i], y = X[i + 1] + D[i + 1], z = X[i + 2] + D[i + 2]; W[i] += ay * z - az * y - sv.x; W[i + 1] += az * x - ax * z - sv.y; W[i + 2] += ax * y - ay * x - sv.z; }
     this.om.copy(om);
     let steps = Math.max(1, Math.round(dt / H)); if (this.settle) { steps = 0; this.settle = false; }
     this.calm = still ? (this.calm || 0) + dt : 0;                         // left alone, it thickens, and so comes to rest

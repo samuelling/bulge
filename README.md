@@ -87,6 +87,17 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
     subject's own gyri. Display only; asleep a few seconds after the last turn; off when the
     system asks for reduced motion.
 
+11. **Webcam** (`face.js`, `jaw.js`). MediaPipe's face landmarker gives head pose, blink, gaze, brow
+    and jaw readings at camera rate; a one-euro filter steadies them. The pose is mirrored and applied by
+    moving the camera round the head, so the lamp, "down" and the tissue's inertia come out as if the head
+    had moved, and the head's own acceleration shoves the tissue too. The first half second sets
+    "straight ahead". The lower jaw is separated once per head: the chin is certainly jaw, everything above
+    the mouth or behind the ears certainly is not, and in between the skull mesh is parted by a minimum
+    cut that is cheap along the mouth crease (about 0.1 s). It hinges 10 mm in front of the ear canal.
+    "On my head" uses the tracker's own camera (63 degrees high) so the skull lands on the face, over
+    a picture with the head painted out from the background on either side. The camera stops with the
+    button and whenever the page is hidden; no frame leaves the tab.
+
 ## What it is not
 
 - Not a FreeSurfer-grade surface. It is a threshold surface with a topology fix, both
@@ -115,6 +126,8 @@ Any dial from the workshop can be passed as `key=value`. A `.bulge` file can be 
 the same picker as a T1, and saved from the About panel.
 
 URL parameters: `t` (0 to 1), `skull` (`glass`, `bone`, `cut`, `off`), `view` (`three`,
-`front`, `left`, `below`), `shade` (`natural`, `map`), `play=1`, `jiggle` (0 to 2.5, 1 is normal).
+`front`, `left`, `below`), `shade` (`natural`, `map`), `play=1`, `jiggle` (0 to 2.5, 1 is normal), `cam=1` (start
+the webcam), `over=1` (start it "on my head").
 
-three.js is vendored under `vendor/` (MIT).
+Vendored under `vendor/`: three.js (MIT), and in `vendor/face/` MediaPipe tasks-vision 1.5.0 with its
+face landmarker model (Apache-2.0).

@@ -38,6 +38,15 @@ vec3 finish(vec3 c) { c *= 1.08; c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 
 `;
 
 import { JIGGLE_GLSL } from './jiggle.js';
+// the lower jaw swings on its joint: jaw is 1 on it, 0 on the rest. Triangles with a foot on each side are
+// what tears when the mouth opens.
+const JAW_VS = `
+attribute float jaw; uniform mat4 uJaw; varying float vJ; varying float vGap; varying vec3 vM;
+vec3 jawed(vec3 p, inout vec3 n) {
+  vJ = jaw; vM = p; vec3 q = (uJaw * vec4(p, 1.0)).xyz; vGap = length(q - p);
+  if (jaw > 0.5) { n = mat3(uJaw) * n; return q; } return p;
+}
+`;
 const VS_HEAD = `
 varying vec3 vN; varying vec3 vP; varying vec3 vW;
 `;
@@ -139,27 +148,38 @@ void main() {
   gl_FragColor = vec4(finish(lit), 1.0);
 }`;
 
-export const SKULL_VS = VS_HEAD + `
+export const SKULL_VS = VS_HEAD + JAW_VS + `
 varying float vNear;
 void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vec3 n = normal, p = jawed(position, n);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
   // how much nearer to the eye than the middle of the head: the cutaway drops the near half
   vNear = mv.z - (viewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z;
-  vW = position; vP = mv.xyz; vN = normalMatrix * normal;
+  vW = p; vP = mv.xyz; vN = normalMatrix * n;
   gl_Position = projectionMatrix * mv;
 }`;
 export const SKULL_FS = COMMON + `
 uniform vec3 uBone; uniform float uGlass; uniform float uCut; uniform float uCutDepth; uniform float uBlood; uniform vec4 uExit[8]; uniform int uExits;
-varying float vNear;
+varying float vNear; varying float vJ; varying float vGap; varying vec3 vM;
 void main() {
   if (uCut > 0.5 && vNear > uCutDepth) discard;
-  vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
-  vec3 V = normalize(-vP);
+  bool torn = vJ > 0.02 && vJ < 0.98 && vGap > 0.5; float str = 0.0;
+  if (torn) {
+    // sinews across the split: fewer and thinner the wider it gapes
+    if (uGore < 0.5 || uGlass > 0.5) discard;
+    float mid = 1.0 - (2.0 * vJ - 1.0) * (2.0 * vJ - 1.0), far = smoothstep(1.0, 24.0, vGap);
+    // each strand wanders a little as it crosses, they gather in clumps, and they neck down before they snap
+    vec2 q = vM.xy + 5.0 * (vec2(n3(vec3(vM.xy / 90.0, vJ * 0.22 + 0.1)), n3(vec3(vM.yx / 90.0, vJ * 0.22 + 0.6))) - 0.5) * vJ * (1.0 - vJ) * 4.0 * far;
+    str = 0.62 * n3(vec3(q / 62.0, 0.3)) + 0.38 * n3(vec3(q / 15.0, 0.7));
+    if (str < mix(0.24, 0.57, far) + 0.07 * mid * far) discard;
+  }
+  vec3 N = torn ? normalize(cross(dFdx(vP), dFdy(vP))) : normalize(vN); if (!torn && !gl_FrontFacing) N = -N;
+  vec3 V = normalize(-vP); if (torn && dot(N, V) < 0.0) N = -N;
   if (uGlass > 0.5) {
     float f = pow(1.0 - abs(dot(N, V)), 2.4);
     gl_FragColor = vec4(uBone * (0.035 + 0.5 * f), 1.0); return;
   }
-  vec3 m = vW / 128.0; float occ = ao();
+  vec3 m = vM / 128.0; float occ = ao();
   float grain = fbm(m * 5.0), pore = n3(m * 17.0), stain = fbm(m * 1.1 + 0.6);
   // fine surface relief: pores and a faint fibrous grain
   float e = 0.0035; vec3 dn = vec3(fbm(m * 9.0 + vec3(e, 0.0, 0.0)), fbm(m * 9.0 + vec3(0.0, e, 0.0)), fbm(m * 9.0 + vec3(0.0, 0.0, e))) - fbm(m * 9.0);
@@ -172,10 +192,10 @@ void main() {
     float b = 0.0;
     for (int i = 0; i < 8; i++) {
       if (i >= uExits) break;
-      vec3 d = vW - uExit[i].xyz; float r = uExit[i].w, l2 = dot(d.xy, d.xy);
+      vec3 d = vM - uExit[i].xyz; float r = uExit[i].w, l2 = dot(d.xy, d.xy);
       float ring = exp(-dot(d, d) / (2.3 * r * r));
       float run = d.z < 0.0 ? exp(-l2 / (2.6 * r * r)) * exp(d.z / 62.0) : 0.0;
-      float streak = smoothstep(0.44, 0.60, n3(vec3(vW.xy / 34.0, vW.z / 320.0)));
+      float streak = smoothstep(0.44, 0.60, n3(vec3(vM.xy / 34.0, vM.z / 320.0)));
       b = max(b, max(ring * 1.15, run * streak * 1.25));
     }
     b *= uBlood; float edge = b + 0.50 * (0.65 * n3(m * 2.3) + 0.35 * n3(m * 5.1 + 0.3) - 0.5);
@@ -185,6 +205,8 @@ void main() {
     base = mix(base, base * vec3(0.66, 0.22, 0.15), wash);
     base = mix(base, mix(vec3(0.120, 0.005, 0.005), vec3(0.036, 0.002, 0.003), smoothstep(0.45, 0.95, edge)) * (0.75 + 0.5 * grain), wet * 0.96);
   }
+  if (uGore > 0.5 && uCut < 0.5 && !torn && !gl_FrontFacing) { base = mix(vec3(0.20, 0.016, 0.014), vec3(0.42, 0.085, 0.070), fbm(m * 3.0)); wet = 0.8; }   // the raw inside of the mouth
+  if (torn) { base = mix(vec3(0.24, 0.012, 0.012), vec3(0.62, 0.20, 0.15), smoothstep(0.50, 0.72, str)) * (0.7 + 0.6 * n3(vec3(vM.xy / 9.0, vJ * 0.5))); wet = 1.0; }
   float ndl = dot(N, uKey), sh = shadow(ndl), ndv = max(dot(N, V), 0.0);
   float key = clamp((ndl + 0.08) / 1.08, 0.0, 1.0) * sh;
   vec3 c = base * (key * vec3(1.18, 1.10, 0.98) + max(dot(N, normalize(STRIP)), 0.0) * vec3(0.30, 0.40, 0.58) + mix(vec3(0.035, 0.028, 0.024), vec3(0.105, 0.108, 0.118), 0.5 + 0.5 * N.y));
@@ -237,11 +259,11 @@ void main() {
   gl_FragColor = vec4(finish(c), 1.0);
 }`;
 
-export const DEPTH_VS = JIGGLE_GLSL + `varying float vNear; void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 mv = modelViewMatrix * vec4(jiggle(position, n), 1.0); vNear = mv.z; gl_Position = projectionMatrix * mv; }`;
-export const DEPTH_FS = `precision highp float; uniform float uCut; uniform float uCutAt; varying float vNear; void main() { if (uCut > 0.5 && vNear > uCutAt) discard; gl_FragColor = vec4(1.0); }`;
+export const DEPTH_VS = JIGGLE_GLSL + JAW_VS + `varying float vNear; void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 mv = modelViewMatrix * vec4(jawed(jiggle(position, n), n), 1.0); vNear = mv.z; gl_Position = projectionMatrix * mv; }`;
+export const DEPTH_FS = `precision highp float; uniform float uCut; uniform float uCutAt; varying float vNear; varying float vJ; varying float vGap; void main() { if ((uCut > 0.5 && vNear > uCutAt) || (vJ > 0.02 && vJ < 0.98 && vGap > 0.5)) discard; gl_FragColor = vec4(1.0); }`;
 // the shadow pass has its own camera, so the cutaway is tested against the viewer's plane in world space
-export const SHADOW_VS = JIGGLE_GLSL + `varying vec3 vW; void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 w = modelMatrix * vec4(jiggle(position, n), 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
-export const SHADOW_FS = `precision highp float; uniform float uCut; uniform vec4 uPlane; varying vec3 vW; void main() { if (uCut > 0.5 && dot(uPlane.xyz, vW) > uPlane.w) discard; gl_FragColor = vec4(1.0); }`;
+export const SHADOW_VS = JIGGLE_GLSL + JAW_VS + `varying vec3 vW; void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 w = modelMatrix * vec4(jawed(jiggle(position, n), n), 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+export const SHADOW_FS = `precision highp float; uniform float uCut; uniform vec4 uPlane; varying vec3 vW; varying float vJ; varying float vGap; void main() { if ((uCut > 0.5 && dot(uPlane.xyz, vW) > uPlane.w) || (vJ > 0.02 && vJ < 0.98 && vGap > 0.5)) discard; gl_FragColor = vec4(1.0); }`;
 
 export const QUAD_VS = `varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 export const AO_FS = `
