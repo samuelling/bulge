@@ -121,8 +121,6 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 
 /* webcam */
 #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(.62) saturate(.75) contrast(1.08); }
 #gl { position: relative; }
-.pill.ghosty { background: rgba(236, 229, 211, .10); color: var(--ink); display: flex; align-items: center; gap: 7px; }
-.pill.ghosty.on { background: var(--hot); color: #1a0a0d; }
 .camBox { position: fixed; right: 14px; top: calc(62px + env(safe-area-inset-top)); width: 172px; padding: 8px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .camPic { position: relative; border-radius: 9px; overflow: hidden; background: #000; aspect-ratio: 16 / 10; }
 .camPic video { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1); }
@@ -131,4 +129,27 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 
 .camBox .seg button { flex: 1; }
 .camRow { display: flex; gap: 6px; }
 .camRow button { flex: 1; padding: 6px 4px; border-radius: 8px; border: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--ink); }
-@media (max-width: 560px) { .pill.ghosty span { display: none; } .pill.ghosty { padding: 9px 11px; } .camBox { width: 138px; padding: 6px; gap: 6px; } .camBox .seg button { padding: 6px 4px; font-size: 11px; } }
+@media (max-width: 560px) { .camBox { width: 138px; padding: 6px; gap: 6px; } .camBox .seg button { padding: 6px 4px; font-size: 11px; } }
+
+/* The webcam button throws itself about until it is pressed. The button proper, the part that takes the click,
+   keeps still and is a good deal bigger than what you see; only the blob inside it moves. */
+.camBtn { position: relative; flex: none; padding: 12px 14px; margin: -12px -8px; }
+.camBtn .blob { position: relative; z-index: 1; display: flex; align-items: center; gap: 7px; padding: 10px 17px; border-radius: 999px; font-style: normal; font-weight: 900; font-size: 15.5px; color: #1a0a0d;
+  background: radial-gradient(ellipse at 32% 18%, #ffd9dd 0%, #ff9aa6 34%, #f4576c 100%); box-shadow: 0 0 0 2px rgba(255, 255, 255, .28) inset, 0 4px 14px rgba(255, 90, 112, .5); transform-origin: 50% 100%; animation: fever 1.5s linear infinite; }
+.camBtn svg { animation: peer 1.5s linear infinite; }
+.camBtn::before { content: ""; position: absolute; inset: 12px 14px; border-radius: 999px; border: 3px solid var(--hot); animation: ping 1.5s ease-out infinite; pointer-events: none; }
+.camBtn:hover .blob { animation-duration: .8s; }
+.camBtn:active .blob { animation: none; transform: scale(1.12, .78); }
+.camBtn.on .blob, .camBtn.on svg { animation: none; } .camBtn.on::before { display: none; }
+@keyframes fever {
+  0% { transform: none; } 5% { transform: translateY(8px) scale(1.20, .72); }
+  13% { transform: translateY(-4px) rotate(-8deg) scale(.92, 1.08); } 20% { transform: translateY(-2px) rotate(8deg); }
+  27% { transform: translateY(9px) scale(1.22, .70) rotate(2deg); }
+  35% { transform: translateY(-3px) rotate(8deg) scale(.94, 1.06); } 42% { transform: translateY(0) rotate(-9deg); }
+  48% { transform: translateY(6px) scale(1.17, .78); }
+  54% { transform: translateY(5px) rotate(-9deg) scale(1.04); } 60% { transform: translateY(5px) rotate(9deg) scale(1.05); } 66% { transform: translateY(4px) rotate(-8deg) scale(1.05); } 72% { transform: translateY(3px) rotate(8deg) scale(1.04); } 78% { transform: rotate(-6deg) scale(1.04); } 84% { transform: rotate(4deg); } 90% { transform: rotate(-2deg); } 100% { transform: none; }
+}
+@keyframes peer { 0%, 48%, 100% { transform: none; } 13% { transform: rotate(18deg) scale(1.25); } 35% { transform: rotate(-18deg) scale(1.25); } 60%, 72% { transform: rotate(-14deg); } 66%, 78% { transform: rotate(14deg); } }
+@keyframes ping { 0%, 24% { transform: scale(1); opacity: 0; } 27% { opacity: .9; } 70%, 100% { transform: scale(1.45, 1.9); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .camBtn .blob, .camBtn svg, .camBtn::before, .camBtn:hover .blob { animation: none; } .camBtn::before { display: none; } }
+@media (max-width: 560px) { .camBtn .blob { padding: 9px 12px; font-size: 14px; gap: 5px; } .camBtn svg { width: 19px; height: 19px; } .top { gap: 9px; } #btnOwn { padding: 9px 11px; font-size: 12.5px; } .mark { font-size: 19px; letter-spacing: .1em; } }
