@@ -41,6 +41,8 @@ void main() {
   vec3 c = mix(vec3(0.075, 0.006, 0.007), vec3(0.36, 0.050, 0.040), smoothstep(0.30, 0.72, 0.65 * fib + 0.35 * big)); c = mix(c, vec3(0.50, 0.30, 0.22), 0.45 * smoothstep(0.68, 0.80, fib));
   float deep = smoothstep(0.0, 1.6, h), ndl = dot(N, uKey), sh = shadow(0.0); c *= (0.24 + 0.95 * max(ndl, 0.0) * mix(0.15, 1.0, sh)) * mix(0.42, 0.90, exp(-deep * 1.2)) * mix(0.18, 1.0, ao());
   c += room(reflect(-V, normalize(N + 0.35 * vec3(fib - 0.5, 0.0, 0.0))), 0.16) * 0.022 * mix(0.2, 1.0, sh);
+  // between the lips: nothing but dark
+  c = mix(c, vec3(0.010, 0.001, 0.001), smoothstep(0.42, 0.26, abs(vC.y + 4.27)) * smoothstep(2.9, 2.3, abs(vC.x)));
   gl_FragColor = vec4(finish(c * uTone), 1.0);
 }`;
 const EDGE_FS = COMMON + SKIN_TEAR + `
@@ -58,13 +60,14 @@ float trails(vec3 c, float g) {
   return a;
 }
 void main() {
-  float h = tear(vC, vE), g = -h, lipsIn = smoothstep(0.34, 0.20, abs(vC.y + 4.27)) * smoothstep(2.6, 2.1, abs(vC.x)), keep = smoothstep(0.0, 1.1, vE) * (1.0 - lipsIn); vec3 N = normalize(vN), V = normalize(-vP); if (dot(N, V) < 0.0) discard;
+  float h = tear(vC, vE), g = -h, lipsIn = smoothstep(0.42, 0.29, abs(vC.y + 4.27)) * smoothstep(2.7, 2.2, abs(vC.x)), keep = smoothstep(0.0, 1.1, vE) * (1.0 - lipsIn); vec3 N = normalize(vN), V = normalize(-vP); if (dot(N, V) < 0.0) discard;
   float fine = n3(vC / 5.0), mid = n3(vC / 14.0 + 0.4), grit = n3(vC / 1.9), ndl = dot(N, uKey), sh = shadow(ndl);
   vec4 c = vec4(0.0);
   if (h > 0.0) {
     // just inside: the skin's own shadow on what is under it, and shreds of it hanging over
+    // (none by the lips: they would stretch across the mouth when it opens)
     over(c, vec3(0.020, 0.001, 0.001), 0.90 * (1.0 - smoothstep(0.0, 0.75, h)));
-    vec3 z = vec3(0.80 * vC.x - 0.60 * vC.y, 0.60 * vC.x + 0.80 * vC.y, vC.z) + 1.3 * (vec3(mid, fine, n3(vC / 7.0 + 0.3)) - 0.5); float th = 0.62 * n3(z * 0.20 + 0.2) + 0.38 * n3(z.yzx * 0.47) - 0.10 * h, shred = smoothstep(0.585, 0.625, th) * (1.0 - smoothstep(0.35, 1.0, h)); vec3 Ns = relief(N, 1.8 * smoothstep(0.57, 0.70, th));
+    vec3 z = vec3(0.80 * vC.x - 0.60 * vC.y, 0.60 * vC.x + 0.80 * vC.y, vC.z) + 1.3 * (vec3(mid, fine, n3(vC / 7.0 + 0.3)) - 0.5); float th = 0.62 * n3(z * 0.20 + 0.2) + 0.38 * n3(z.yzx * 0.47) - 0.10 * h, mouth = smoothstep(1.5, 0.9, abs(vC.y + 4.27)) * smoothstep(3.6, 2.8, abs(vC.x)), shred = smoothstep(0.585, 0.625, th) * (1.0 - smoothstep(0.35, 1.0, h)) * (1.0 - mouth); vec3 Ns = relief(N, 1.8 * smoothstep(0.57, 0.70, th));
     over(c, finish((mix(vec3(0.22, 0.020, 0.018), vec3(0.46, 0.17, 0.11), grit) * (0.18 + 1.1 * max(dot(Ns, uKey), 0.0) * sh) + room(reflect(-V, Ns), 0.12) * 0.03) * uTone), shred);
   } else {
     // what the bulges shade
@@ -88,7 +91,7 @@ void main() {
     vec3 lit = flesh * (clamp((nl + 0.30) / 1.30, 0.0, 1.0) * mix(0.25, 1.0, sh) * 1.45 + 0.14) + room(reflect(-V, Ne), 0.09) * F * 0.8 * mix(0.3, 1.0, sh);
     over(c, finish(lit * uTone), on);
   }
-  gl_FragColor = c;
+  gl_FragColor = c * (1.0 - lipsIn);     // whatever lies between the lips would be drawn out like gum as they part
 }`;
 
 export class Skin {

@@ -49,12 +49,13 @@ float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k,
 float tear(vec3 c, float e) {
   float de = length((vec3(abs(c.x), c.yz) - vec3(3.15, 2.55, 3.2)) * vec3(0.92, 1.12, 0.8)) - 1.75;
   float dn = length((c.xy - vec2(0.0, -1.3)) * vec2(1.0, 0.8)) + 0.7, dm = length(max(abs(c.xy - vec2(0.0, -4.4)) - vec2(1.6, 0.0), 0.0)) + 2.0;
+  dn = min(dn, length(max(abs(c.xy - vec2(0.0, -3.1)) - vec2(0.7, 1.3), 0.0)) + 1.9);   // so that no scrap of lip is left standing between nose and mouth
   float big = n3(c / 30.0 + 0.13) - 0.5, mid = n3(c / 11.0 + 0.61) - 0.5, small = n3(c / 3.6) - 0.5;
   float s = smin(smin(de, dn, 0.9), dm, 0.9) + (2.8 * big + 1.5 * mid) * (0.10 + 0.90 * uTear) + 0.20 * small;
   return min(5.4 * uTear - s, e - max(0.62, 0.95 + 1.1 * mid + 1.2 * big + 0.2 * small));
 }`;
-// the lower jaw swings on its joint: jaw is 1 on it, 0 on the rest. Triangles with a foot on each side are
-// what tears when the mouth opens.
+// the lower jaw swings on its joint: jaw is 1 on it, 0 on the rest. Triangles with a foot on each side
+// are dropped when the mouth opens.
 const JAW_VS = `
 attribute float jaw; uniform mat4 uJaw; uniform highp vec2 uFit; varying float vJ; varying float vGap; varying vec3 vM;
 vec3 jawed(vec3 p, inout vec3 n) {
@@ -187,18 +188,10 @@ varying float vNear; varying float vJ; varying float vGap; varying vec3 vM;
 void main() {
   if (uCut > 0.5 && vNear > uCutDepth) discard;
   if (uOver > 0.5 && hole() < 0.0) discard;
-  bool torn = vJ > 0.02 && vJ < 0.98 && vGap > 0.5; float str = 0.0;
-  if (torn) {
-    // sinews across the split: fewer and thinner the wider it gapes
-    if (uGore < 0.5 || uGlass > 0.5) discard;
-    float mid = 1.0 - (2.0 * vJ - 1.0) * (2.0 * vJ - 1.0), far = smoothstep(1.0, 24.0, vGap);
-    // each strand wanders a little as it crosses, they gather in clumps, and they neck down before they snap
-    vec2 q = vM.xy + 5.0 * (vec2(n3(vec3(vM.xy / 90.0, vJ * 0.22 + 0.1)), n3(vec3(vM.yx / 90.0, vJ * 0.22 + 0.6))) - 0.5) * vJ * (1.0 - vJ) * 4.0 * far;
-    str = 0.62 * n3(vec3(q / 62.0, 0.3)) + 0.38 * n3(vec3(q / 15.0, 0.7));
-    if (str < mix(0.24, 0.57, far) + 0.07 * mid * far) discard;
-  }
-  vec3 N = torn ? normalize(cross(dFdx(vP), dFdy(vP))) : normalize(vN); if (!torn && !gl_FrontFacing) N = -N;
-  vec3 V = normalize(-vP); if (torn && dot(N, V) < 0.0) N = -N;
+  // the mouth opens on nothing: triangles with a foot on each jaw go
+  if (vJ > 0.02 && vJ < 0.98 && vGap > 0.5) discard;
+  vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(-vP);
   if (uGlass > 0.5) {
     float f = pow(1.0 - abs(dot(N, V)), 2.4);
     gl_FragColor = vec4(uBone * (0.035 + 0.5 * f), 1.0); return;
@@ -229,8 +222,7 @@ void main() {
     base = mix(base, base * vec3(0.66, 0.22, 0.15), wash);
     base = mix(base, mix(vec3(0.120, 0.005, 0.005), vec3(0.036, 0.002, 0.003), smoothstep(0.45, 0.95, edge)) * (0.75 + 0.5 * grain), wet * 0.96);
   }
-  if (uGore > 0.5 && uCut < 0.5 && !torn && !gl_FrontFacing) { base = mix(vec3(0.20, 0.016, 0.014), vec3(0.42, 0.085, 0.070), fbm(m * 3.0)); wet = 0.8; }   // the raw inside of the mouth
-  if (torn) { base = mix(vec3(0.24, 0.012, 0.012), vec3(0.62, 0.20, 0.15), smoothstep(0.50, 0.72, str)) * (0.7 + 0.6 * n3(vec3(vM.xy / 9.0, vJ * 0.5))); wet = 1.0; }
+  if (uGore > 0.5 && uCut < 0.5 && !gl_FrontFacing) { base = mix(vec3(0.20, 0.016, 0.014), vec3(0.42, 0.085, 0.070), fbm(m * 3.0)); wet = 0.8; }   // the raw inside of the mouth
   float ndl = dot(N, uKey), sh = shadow(ndl), ndv = max(dot(N, V), 0.0);
   float key = clamp((ndl + 0.08) / 1.08, 0.0, 1.0) * sh;
   vec3 c = base * (key * vec3(1.18, 1.10, 0.98) + max(dot(N, normalize(STRIP)), 0.0) * vec3(0.30, 0.40, 0.58) + mix(vec3(0.035, 0.028, 0.024), vec3(0.105, 0.108, 0.118), 0.5 + 0.5 * N.y));
