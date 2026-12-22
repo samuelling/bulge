@@ -119,8 +119,8 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 
 @media (min-width: 860px) { .row { max-width: 820px; justify-content: center; gap: 14px; flex-wrap: nowrap; } }
 
 /* webcam */
-#cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(.62) saturate(.75) contrast(1.08); }
-#gl { position: relative; }
+#cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(.9) saturate(.92) contrast(1.05); }
+#gl { position: relative; transition: opacity .15s; }
 .camBox { position: fixed; right: 14px; top: calc(62px + env(safe-area-inset-top)); width: 172px; padding: 8px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .camPic { position: relative; border-radius: 9px; overflow: hidden; background: #000; aspect-ratio: 16 / 10; }
 .camPic video { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1); }
@@ -153,3 +153,9 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 
 @keyframes ping { 0%, 24% { transform: scale(1); opacity: 0; } 27% { opacity: .9; } 70%, 100% { transform: scale(1.45, 1.9); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .camBtn .blob, .camBtn svg, .camBtn::before, .camBtn:hover .blob { animation: none; } .camBtn::before { display: none; } }
 @media (max-width: 560px) { .camBtn .blob { padding: 9px 12px; font-size: 14px; gap: 5px; } .camBtn svg { width: 19px; height: 19px; } .top { gap: 9px; } #btnOwn { padding: 9px 11px; font-size: 12.5px; } .mark { font-size: 19px; letter-spacing: .1em; } }
+
+.camTear { display: flex; flex-direction: column; font-size: 11.5px; color: var(--dim); font-weight: 600; }
+.camTear input[type=range] { height: 24px; --t: 0; }
+.camTear input[type=range]::-webkit-slider-runnable-track { height: 5px; background: var(--line); }
+.camTear input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
+.camTear input[type=range]::-moz-range-thumb { width: 20px; height: 20px; }

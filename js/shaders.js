@@ -1,9 +1,12 @@
 // All the looks. Lighting is an operating theatre: a lamp with seven bulbs above the viewer's left
 // shoulder, a cold strip light behind on the right, and a dim room. Directions are in view space.
-const COMMON = `
+export const COMMON = `
 precision highp float; precision highp sampler3D;
 uniform sampler2D tAO; uniform sampler2D tShadow; uniform sampler3D tNoise; uniform mat4 uShadowM; uniform vec2 uRes; uniform vec3 uKey; uniform float uFx; uniform float uGore;
+uniform sampler2D tHole; uniform float uOver; uniform vec3 uTone; uniform highp vec2 uFit;
 varying vec3 vN; varying vec3 vP; varying vec3 vW;
+// on somebody's head: how far inside the hole in their skin this pixel is, cm (negative: under whole skin)
+float hole() { return texture2D(tHole, gl_FragCoord.xy / uRes).r * 4.0 - 2.0; }
 const vec3 STRIP = vec3(0.80, 0.22, -0.56);
 float n3(vec3 p) { return texture(tNoise, p).r; }
 float fbm(vec3 p) { return 0.55 * n3(p) + 0.30 * n3(p * 2.13 + 0.31) + 0.15 * n3(p * 4.37 + 0.72); }
@@ -38,34 +41,50 @@ vec3 finish(vec3 c) { c *= 1.08; c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 
 `;
 
 import { JIGGLE_GLSL } from './jiggle.js';
+// Where the skin is torn, in the average face's own coordinates (cm): above 0 in the hole. It starts at the
+// eyes, takes the nose, then the mouth, and always leaves a border at the rim of the face.
+export const SKIN_TEAR = `
+uniform float uTear;
+float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
+float tear(vec3 c, float e) {
+  float de = length((vec3(abs(c.x), c.yz) - vec3(3.15, 2.55, 3.2)) * vec3(0.92, 1.12, 0.8)) - 1.75;
+  float dn = length((c.xy - vec2(0.0, -1.3)) * vec2(1.0, 0.8)) + 0.7, dm = length(max(abs(c.xy - vec2(0.0, -4.4)) - vec2(1.6, 0.0), 0.0)) + 2.0;
+  float big = n3(c / 30.0 + 0.13) - 0.5, mid = n3(c / 11.0 + 0.61) - 0.5, small = n3(c / 3.6) - 0.5;
+  float s = smin(smin(de, dn, 0.9), dm, 0.9) + (2.8 * big + 1.5 * mid) * (0.10 + 0.90 * uTear) + 0.20 * small;
+  return min(5.4 * uTear - s, e - max(0.62, 0.95 + 1.1 * mid + 1.2 * big + 0.2 * small));
+}`;
 // the lower jaw swings on its joint: jaw is 1 on it, 0 on the rest. Triangles with a foot on each side are
 // what tears when the mouth opens.
 const JAW_VS = `
-attribute float jaw; uniform mat4 uJaw; varying float vJ; varying float vGap; varying vec3 vM;
+attribute float jaw; uniform mat4 uJaw; uniform highp vec2 uFit; varying float vJ; varying float vGap; varying vec3 vM;
 vec3 jawed(vec3 p, inout vec3 n) {
   vJ = jaw; vM = p; vec3 q = (uJaw * vec4(p, 1.0)).xyz; vGap = length(q - p);
-  if (jaw > 0.5) { n = mat3(uJaw) * n; return q; } return p;
+  if (jaw > 0.5) n = mat3(uJaw) * n; else q = p;
+  // a longer or shorter face than the scan's: everything below the eyes stretches by uFit.x
+  q.z -= uFit.x * max(0.0, uFit.y - q.z); return q;
 }
 `;
 const VS_HEAD = `
+// the same place on the screen, but as far back in depth as if it lay b mm deeper
+vec4 sunk(vec4 q, vec3 p, float b) { vec4 d = projectionMatrix * vec4(p.xy, p.z - b, 1.0); q.z = d.z / d.w * q.w; return q; }
 varying vec3 vN; varying vec3 vP; varying vec3 vW;
 `;
 
 export const BRAIN_VS = VS_HEAD + JIGGLE_GLSL + `
 attribute float curv; attribute float thin; attribute vec3 rest;
 uniform float uPulse;
-varying float vS; varying float vC; varying float vT; varying vec3 vR;
+varying float vS; varying float vC; varying float vT; varying vec3 vR; varying float vSlot; uniform float uBack; uniform float uHide;
 void main() {
-  vC = curv; vT = thin; vR = rest;
+  vC = curv; vT = thin; vR = rest; vSlot = jig.x;
   vec3 n = normal, p = jiggle(position + normal * uPulse * thin, n); vS = jArea;
   vW = p; vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vP = mv.xyz; vN = normalMatrix * n;
-  gl_Position = projectionMatrix * mv;
+  gl_Position = projectionMatrix * mv; if (jig.x < 0.5) gl_Position = sunk(gl_Position, mv.xyz, uBack); if (uHide > 0.5 && abs(jig.x - uHide) < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 0.0);
 }`;
 
 export const BRAIN_FS = COMMON + `
 uniform vec3 uGyr; uniform vec3 uSulc; uniform float uEdge;
-varying float vS; varying float vC; varying float vT; varying vec3 vR;
+varying float vS; varying float vC; varying float vT; varying vec3 vR; varying float vSlot;
 // The brain packed inside a bulge, pressing out through the skin: 0 along the furrows between folds, rising to
 // 1 on their backs. (foldAt in viewer.js is the same thing, and moves the surface itself.)
 float fold(vec3 m) { vec3 q = m * 2.5 + 0.13 * vec3(n3(m * 1.4), n3(m * 1.4 + 0.37), n3(m * 1.4 + 0.71)); return smoothstep(0.0, 0.13, abs(n3(q) - 0.5)); }
@@ -74,6 +93,8 @@ vec3 relief(vec3 N, float h) { vec3 a = dFdx(vP), b = dFdy(vP), r1 = cross(b, N)
 // thin crooked lines: where a warped noise crosses its middle
 float web(vec3 p, float w) { vec3 q = p + 0.09 * vec3(n3(p * 1.9), n3(p * 1.9 + 0.37), n3(p * 1.9 + 0.71)); float n = n3(q); float g = fwidth(n) + 1e-4; return 1.0 - smoothstep(0.0, w + 1.3 * g, abs(n - 0.5)); }
 void main() {
+  // on somebody's head only what has come out stands free; the rest is seen through the hole or not at all
+  if (uOver > 0.5 && (vSlot < 0.5 || uOver > 1.5 || vW.z > uFit.y + 34.0) && hole() < 0.0) discard;
   vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(-vP);
   float thin = clamp(vT, 0.0, 1.0), g = smoothstep(-uEdge, uEdge, vC), occ = ao();
@@ -83,7 +104,7 @@ void main() {
     float ndl = dot(N, uKey), k = max(ndl, 0.0) * mix(0.55, 1.0, shadow(ndl));
     vec3 c = base * (0.30 + 0.85 * k + 0.18 * (0.5 + 0.5 * N.y)) * mix(0.45, 1.0, occ);
     c += pow(max(dot(N, normalize(uKey + V)), 0.0), 60.0) * 0.12;
-    gl_FragColor = vec4(finish(c), 1.0); return;
+    gl_FragColor = vec4(finish((c) * uTone), 1.0); return;
   }
   vec3 m = vR / 128.0;
   float blot = fbm(m * 1.3), fine = fbm(m * 7.0 + 0.2);
@@ -123,21 +144,23 @@ void main() {
   // wet film
   vec3 R = reflect(-V, Nb); float F = 0.035 + 0.75 * pow(1.0 - ndv, 5.0), rough = mix(0.16, 0.035, st) + 0.10 * (fine - 0.4) * (1.0 - st);
   vec3 wet = room(R, clamp(rough, 0.01, 1.0)) * F * mix(0.6, 1.45, st) * mix(0.25, 1.0, occ) * mix(0.35, 1.0, sh);
-  gl_FragColor = vec4(finish(lit + wet), 1.0);
+  gl_FragColor = vec4(finish((lit + wet) * uTone), 1.0);
 }`;
 
 export const VESSEL_VS = VS_HEAD + JIGGLE_GLSL + `
 attribute float kind; attribute float thin; attribute float across;
-uniform float uPulse; varying float vK; varying float vT; varying float vA;
+uniform float uPulse; varying float vK; varying float vT; varying float vA; varying float vSlot; uniform float uBack; uniform float uHide;
 void main() {
-  vK = kind; vT = thin; vA = across;
+  vSlot = kind > 1.5 ? 9.0 : jig.x; vK = kind; vT = thin; vA = across;
   vec3 n = normal, p = jiggle(position + normal * uPulse * thin * 1.15, n);
   vW = p; vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vP = mv.xyz; vN = normalMatrix * n; gl_Position = projectionMatrix * mv;
+  vP = mv.xyz; vN = normalMatrix * n; gl_Position = projectionMatrix * mv; if (vSlot < 0.5) gl_Position = sunk(gl_Position, mv.xyz, uBack); if (uHide > 0.5 && abs(jig.x - uHide) < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 0.0);
 }`;
 export const VESSEL_FS = COMMON + `
-varying float vK; varying float vT; varying float vA;
+varying float vK; varying float vT; varying float vA; varying float vSlot;
 void main() {
+  // on somebody's head only what has come out stands free; the rest is seen through the hole or not at all
+  if (uOver > 0.5 && (vSlot < 0.5 || uOver > 1.5 || vW.z > uFit.y + 34.0) && hole() < 0.0) discard;
   vec3 N = normalize(vN), V = normalize(-vP); if (dot(N, V) < 0.0) N = -N;
   float occ = ao(), ndl = dot(N, uKey), sh = shadow(ndl);
   vec3 base = (vK < 0.5 ? vec3(0.225, 0.008, 0.009) : vK < 1.5 ? vec3(0.085, 0.014, 0.050) : vK < 2.5 ? mix(vec3(0.62, 0.44, 0.31), vec3(0.45, 0.10, 0.07), smoothstep(0.45, 0.65, n3(vW / 14.0))) : vec3(0.30, 0.030, 0.024) * (0.7 + 0.6 * step(0.0, sin(vA * 22.0)))) * (0.8 + 0.4 * n3(vW / 20.0));
@@ -145,24 +168,25 @@ void main() {
   lit *= mix(vec3(0.25, 0.08, 0.08), vec3(1.0), occ);
   float F = 0.04 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   lit += room(reflect(-V, N), 0.14) * F * 0.9 * occ * mix(0.3, 1.0, sh);
-  gl_FragColor = vec4(finish(lit), 1.0);
+  gl_FragColor = vec4(finish((lit) * uTone), 1.0);
 }`;
 
 export const SKULL_VS = VS_HEAD + JAW_VS + `
-varying float vNear;
+varying float vNear; uniform float uBack;
 void main() {
   vec3 n = normal, p = jawed(position, n);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   // how much nearer to the eye than the middle of the head: the cutaway drops the near half
   vNear = mv.z - (viewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z;
   vW = p; vP = mv.xyz; vN = normalMatrix * n;
-  gl_Position = projectionMatrix * mv;
+  gl_Position = sunk(projectionMatrix * mv, mv.xyz, uBack);
 }`;
 export const SKULL_FS = COMMON + `
 uniform vec3 uBone; uniform float uGlass; uniform float uCut; uniform float uCutDepth; uniform float uBlood; uniform vec4 uExit[8]; uniform int uExits;
 varying float vNear; varying float vJ; varying float vGap; varying vec3 vM;
 void main() {
   if (uCut > 0.5 && vNear > uCutDepth) discard;
+  if (uOver > 0.5 && hole() < 0.0) discard;
   bool torn = vJ > 0.02 && vJ < 0.98 && vGap > 0.5; float str = 0.0;
   if (torn) {
     // sinews across the split: fewer and thinner the wider it gapes
@@ -214,7 +238,7 @@ void main() {
   c *= mix(vec3(0.13, 0.075, 0.05), vec3(1.0), pow(occ, 1.25));
   float F = 0.035 + 0.5 * pow(1.0 - ndv, 5.0);
   c += room(reflect(-V, N), mix(0.75, 0.09, wet)) * F * mix(0.30, 1.0, wet) * occ * mix(0.4, 1.0, sh);
-  gl_FragColor = vec4(finish(c), 1.0);
+  gl_FragColor = vec4(finish((c) * uTone), 1.0);
 }`;
 
 // eyeball: local +y is the way it looks
@@ -256,7 +280,7 @@ void main() {
   c *= mix(vec3(0.26, 0.07, 0.06), vec3(1.0), occ);
   float F = 0.04 + 0.7 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   c += room(reflect(-V, N), mix(0.045, 0.02, inIris)) * F * mix(0.95, 1.5, inIris) * mix(0.35, 1.0, sh) * mix(0.4, 1.0, occ);
-  gl_FragColor = vec4(finish(c), 1.0);
+  gl_FragColor = vec4(finish((c) * uTone), 1.0);
 }`;
 
 export const DEPTH_VS = JIGGLE_GLSL + JAW_VS + `varying float vNear; void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 mv = modelViewMatrix * vec4(jawed(jiggle(position, n), n), 1.0); vNear = mv.z; gl_Position = projectionMatrix * mv; }`;

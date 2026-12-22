@@ -23,7 +23,7 @@ class Euro {
 export class FaceRig {
   // say(message, fraction): what to tell the person; null message: all is well
   constructor(video, back, say) { this.video = video; this.back = back; this.say = say; this.on = false; this.over = false; this.p = { seen: false, seenAt: 0, q: new THREE.Quaternion(), at: new THREE.Vector3(), jaw: 0, slide: 0, side: 0, up: 0, shut: [0, 0], pop: 0, over: null }; this._reset(); }
-  _reset() { this.rot = new Euro(1.6, 12); this.pos = new Euro(1.1, 0.03); this.look = new Euro(2.2, 3); this.home = null; this.sum = null; this.lastT = 0; }
+  _reset() { this.rot = new Euro(1.6, 12); this.pos = new Euro(1.1, 0.03); this.look = new Euro(2.2, 3); this.rot2 = new Euro(5, 30); this.pos2 = new Euro(5, 0.08); this.home = null; this.sum = null; this.lastT = 0; }
   recentre() { this.home = null; this.sum = null; }
 
   async start() {
@@ -65,15 +65,16 @@ export class FaceRig {
     try { r = this.net.detectForVideo(v, now); }
     catch (e) { if (this.retried) throw e; this.retried = true; console.warn('tracker stumbled, using the CPU', e); this.net = null; this._remake().then(n => { this.net = n; }); return; }
     this.done = performance.now(); this.cost = this.done - now; this.take(r, now, v.videoWidth, v.videoHeight);
-    if (this.over) this._paint(r);
+    if (this.over) this._paint();
   }
 
   // one reading of the face
   take(r, now, w, h) {
-    const p = this.p, m = r.facialTransformationMatrixes && r.facialTransformationMatrixes[0]; p.over = this.over ? [w, h] : null;
+    const p = this.p, m = r.facialTransformationMatrixes && r.facialTransformationMatrixes[0]; p.over = this.over ? [w, h] : null; if (!this.over) p.near = null;
+    p.lm = m ? r.faceLandmarks[0] : null; p.size = [w, h];
     if (!m) { if (p.seen) this.say('I’ve lost your face'); p.seen = false; return; }
     if (!p.seen) this.say(null); const dt = Math.max(0.004, Math.min(0.2, (now - p.seenAt) / 1000));
-    if (now - p.seenAt > 500) { this.rot.x = this.pos.x = this.look.x = null; }
+    if (now - p.seenAt > 500) { this.rot.x = this.pos.x = this.look.x = this.rot2.x = this.pos2.x = null; }
     const d = m.data, M = new THREE.Matrix4().fromArray(d), q = new THREE.Quaternion(), t = new THREE.Vector3(), s = new THREE.Vector3(); M.decompose(t, q, s);
     // in the mirror: x flips, and with it the sense of turning about y and z
     let a = [q.x, -q.y, -q.z, q.w]; if (this.rot.x && a.reduce((u, v, i) => u + v * this.rot.x[i], 0) < 0) a = a.map(v => -v);
@@ -84,7 +85,12 @@ export class FaceRig {
       const f = S.f, yaw = Math.atan2(f.x, f.z), pitch = Math.atan2(-f.y, Math.hypot(f.x, f.z)), c = (v) => Math.max(-0.6, Math.min(0.6, v));
       this.now = { q: new THREE.Quaternion().setFromEuler(new THREE.Euler(c(pitch), c(yaw), 0, 'YXZ')).invert(), at: S.at.clone().divideScalar(S.n) }; if (S.n >= 14) this.home = this.now;
     }
-    if (this.over) { p.q.copy(Q); p.at.copy(at); } else { p.q.copy(this.now.q).multiply(Q); p.at.copy(at).sub(this.now.at); }
+    if (this.over) {
+      // on your head the skull has to sit where the picture has you, so it is hardly smoothed at all
+      const raw = [q.x, -q.y, -q.z, q.w], l = this.rot2.x, sg = l && raw.reduce((u, v, i) => u + v * l[i], 0) < 0 ? -1 : 1; p.near = { q: new THREE.Quaternion(...this.rot2.go(raw.map(v => sg * v), dt)).normalize(), at: new THREE.Vector3(...this.pos2.go([-10 * t.x, 10 * t.y, 10 * t.z], dt)) };
+      const S = new THREE.Matrix4().makeScale(-1, 1, 1); p.pose = S.clone().multiply(M).multiply(S);
+      p.q.copy(Q); p.at.copy(at);
+    } else { p.q.copy(this.now.q).multiply(Q); p.at.copy(at).sub(this.now.at); }
     const B = {}; for (const c of (r.faceBlendshapes[0] || { categories: [] }).categories) B[c.categoryName] = c.score; const b = (n) => B[n] || 0;
     p.jaw = Math.min(1, Math.max(0, (b('jawOpen') - 0.03) / 0.7)) ** 0.85; p.slide = b('jawRight') - b('jawLeft');
     // both eyes together; your right is the skull's left
@@ -97,24 +103,16 @@ export class FaceRig {
     p.seen = true; p.seenAt = now;
   }
 
-  // The picture behind the skull, from the very frame the pose came from, with your own head painted out: the
-  // background just left and right of it is smeared across the hole.
-  _paint(r) {
+  // the picture itself, from the very frame the pose came from, and now and then how bright it is
+  _paint() {
     const c = this.back, v = this.video, w = v.videoWidth, h = v.videoHeight; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const x = c.getContext('2d'); x.setTransform(-1, 0, 0, 1, w, 0); x.drawImage(v, 0, 0, w, h);
-    const m = r.facialTransformationMatrixes && r.facialTransformationMatrixes[0]; if (!m) return;
-    // the head as a ball of 20 by 27 cm around a point behind the eyes, put on the picture
-    const F = h / 2 / Math.tan(63 * Math.PI / 360), M = new THREE.Matrix4().fromArray(m.data), P = new THREE.Vector3(0, 1.2, -3.2).applyMatrix4(M), U = new THREE.Vector3(0, 11, -3.2).applyMatrix4(M), z = Math.max(8, -P.z);
-    const cx = w / 2 + F * P.x / z, cy = h / 2 - F * P.y / z, W = 10.8 * F / z, H = 14 * F / z, tilt = Math.atan2(U.x - P.x, U.y - P.y), n = 48, k = 8;
-    const t = this.t1 || (this.t1 = document.createElement('canvas')), t2 = this.t2 || (this.t2 = document.createElement('canvas')); if (t.width !== n) { t.width = t.height = n; t2.width = t2.height = 192; }
-    const g = t.getContext('2d'), g2 = t2.getContext('2d'), side = (px) => Math.max(0, Math.min(w - k, px)), top = Math.max(0, cy - H), tall = Math.max(4, Math.min(h, cy + H) - top);
-    g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, n, n); g.drawImage(v, side(cx + W * 1.02), top, k, tall, 0, 0, n, n);
-    const fade = g.createLinearGradient(0, 0, n, 0); fade.addColorStop(0.15, 'rgba(0,0,0,0)'); fade.addColorStop(0.85, 'rgba(0,0,0,1)'); g.globalCompositeOperation = 'destination-in'; g.fillStyle = fade; g.fillRect(0, 0, n, n);
-    g.globalCompositeOperation = 'destination-over'; g.drawImage(v, side(cx - W * 1.02 - k), top, k, tall, 0, 0, n, n);
-    // cut to the shape of the head, soft at the edge, a little darker behind the skull
-    g2.setTransform(1, 0, 0, 1, 0, 0); g2.globalCompositeOperation = 'copy'; g2.drawImage(t, 0, 0, 192, 192); g2.globalCompositeOperation = 'source-over'; g2.translate(96, 96); g2.rotate(tilt);
-    const dark = g2.createRadialGradient(0, 0, 0, 0, 0, 96); dark.addColorStop(0, 'rgba(0,0,0,.55)'); dark.addColorStop(0.9, 'rgba(0,0,0,0)'); g2.fillStyle = dark; g2.fillRect(-140, -140, 280, 280);
-    const cut = g2.createRadialGradient(0, 0, 0, 0, 0, 96); cut.addColorStop(0.84, 'rgba(0,0,0,1)'); cut.addColorStop(1, 'rgba(0,0,0,0)'); g2.globalCompositeOperation = 'destination-in'; g2.fillStyle = cut; g2.fillRect(-140, -140, 280, 280);
-    x.drawImage(t2, cx - W, cy - H, 2 * W, 2 * H);
+    if (!this.p.lm || (this.beat = (this.beat || 0) + 1) % 8 !== 1) return;
+    const n = 12, t = this.t1 || (this.t1 = Object.assign(document.createElement('canvas'), { width: 2 * n, height: n })), g = t.getContext('2d', { willReadFrequently: true }), f = this.p.lm, x0 = Math.min(f[234].x, f[454].x) * w, x1 = Math.max(f[234].x, f[454].x) * w, y0 = f[10].y * h, y1 = f[152].y * h;
+    g.drawImage(v, 0, 0, w, h, 0, 0, n, n); g.drawImage(v, Math.max(0, x0), Math.max(0, y0), Math.max(4, x1 - x0), Math.max(4, y1 - y0), n, 0, n, n);
+    const d = g.getImageData(0, 0, 2 * n, n).data, all = [0, 0, 0], face = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { const q = (i / 4) % (2 * n) < n ? all : face; for (let k = 0; k < 3; k++) q[k] += (d[i + k] / 255) ** 2.2 / (n * n); }
+    // the skull is lit as brightly as the face, with a little of the room's colour
+    const lum = (q) => 0.3 * q[0] + 0.6 * q[1] + 0.1 * q[2] + 1e-3, L = Math.max(0.2, Math.min(1.5, (lum(face) / 0.2) ** 0.8)), to = all.map(v => L * (1 + 0.35 * (Math.max(0.5, Math.min(1.6, v / lum(all))) - 1)));
+    this.p.tone = this.p.tone ? this.p.tone.map((v, k) => v + 0.25 * (to[k] - v)) : to;
   }
 }

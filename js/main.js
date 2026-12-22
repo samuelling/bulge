@@ -23,7 +23,7 @@ function setT(t, fromSlider) {
   S.t = Math.max(0, Math.min(1, t));
   document.documentElement.style.setProperty('--t', S.t.toFixed(4));
   if (!fromSlider) $('t').value = Math.round(S.t * 1000);
-  viewer.setT(S.t);
+  viewer.setT(S.t); if (viewer.tear === undefined) $('tear').value = Math.round(100 * (0.16 + 0.84 * S.t ** 0.8));
   const st = viewer.statAt(S.t);
   if (st) {
     $('rVol').textContent = fmtL(st.volume);
@@ -178,6 +178,7 @@ function applyParams() {
   if (P.get('still')) viewer.throb = false;
   if (P.get('jiggle')) { viewer.jiggle.strength = Math.max(0, Math.min(2.5, +P.get('jiggle') || 0)); viewer.jiggle.on = viewer.jiggle.strength > 0; }
   if (P.get('t')) setT(+P.get('t'));
+  if (P.get('tear')) { viewer.tear = +P.get('tear'); $('tear').value = 100 * viewer.tear; }
   if (P.get('over')) $('camSeg').querySelector('[data-v=over]').click();
   if (P.get('cam')) startCam();
   if (P.get('play') || (!location.search && !viewer.still)) setTimeout(() => { if (S.t === 0 && !S.busy && $('flow').hidden && $('about').hidden) startPlay(); }, 1100);
@@ -186,7 +187,9 @@ function applyParams() {
 // ---------- your face drives the skull ----------
 const cam = new FaceRig($('camVid'), $('cam'), (msg, f) => { $('camMsg').textContent = msg || ''; $('camBarBox').hidden = f === undefined || f >= 1; if (f !== undefined) $('camBar').style.width = (f * 100).toFixed(0) + '%'; });
 window.cam = cam; let camWanted = false;
-function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; }
+function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; $('camTear').hidden = !cam.over; }
+// how much skin is gone follows the inflation until this is touched
+$('tear').addEventListener('input', (e) => { viewer.tear = e.target.value / 100; });
 async function startCam() {
   camWanted = true; $('camBox').hidden = $('viewSeg').hidden = false; $('btnCam').classList.add('on'); $('btnCam').setAttribute('aria-pressed', 'true');
   try { await cam.start(); if (camWanted && cam.on) { viewer.setPuppet(cam.p); $('viewSeg').hidden = true; showOver(); } } catch (e) { camWanted = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }

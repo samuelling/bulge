@@ -94,9 +94,13 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
     "straight ahead". The lower jaw is separated once per head: the chin is certainly jaw, everything above
     the mouth or behind the ears certainly is not, and in between the skull mesh is parted by a minimum
     cut that is cheap along the mouth crease (about 0.1 s). It hinges 10 mm in front of the ear canal.
-    "On my head" uses the tracker's own camera (63 degrees high) so the skull lands on the face, over
-    a picture with the head painted out from the background on either side. The camera stops with the
-    button and whenever the page is hidden; no frame leaves the tab.
+    "On my head" (`skin.js`) leaves the live face in the picture. The tracker's 468 points become a sheet with
+    depth, laid exactly on the frame they came from. A noisy distance field over the average face says where that
+    sheet is torn: eyes first, then nose and mouth, wider as the slider goes up. Whole skin only writes depth, so the
+    real pixels show; the skull and what is still inside it are clipped to the hole, muscle fills the gaps,
+    and the bulges are drawn in depth in front of the face and cast shadows on it. The skull is brought to the
+    person's own mouth height and lip gap, and its lighting to the brightness of their face.
+    The camera stops with the button and whenever the page is hidden; no frame leaves the tab.
 
 ## What it is not
 
@@ -110,7 +114,7 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
   It is also sheared where it funnelled through an exit, which is why the bulges look gathered.
   Past the mark the bulges are stretched on purpose.
 - Not a real skull. "Bone" is dark T1 signal, and the exits are carved, not found.
-- Not a real anything else. The vessels, the folds under the taut skin, the eyeballs' looks,
+- Not a real anything else. The torn skin, the muscle, the vessels, the folds under the taut skin, the eyeballs' looks,
   the optic nerves, the pulse and the blood are invented. Only the eyes' positions come from the scan.
 - Brain extraction is morphological and can fail on scans with poor contrast.
   Step 2 of the guided flow shows the outline, and the workshop has the dials.
@@ -127,7 +131,8 @@ the same picker as a T1, and saved from the About panel.
 
 URL parameters: `t` (0 to 1), `skull` (`glass`, `bone`, `cut`, `off`), `view` (`three`,
 `front`, `left`, `below`), `shade` (`natural`, `map`), `play=1`, `jiggle` (0 to 2.5, 1 is normal), `cam=1` (start
-the webcam), `over=1` (start it "on my head").
+the webcam), `over=1` (start it "on my head"), `tear`
+(0 to 1, how much skin is gone; it follows the slider otherwise).
 
 Vendored under `vendor/`: three.js (MIT), and in `vendor/face/` MediaPipe tasks-vision 1.5.0 with its
 face landmarker model (Apache-2.0).

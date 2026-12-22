@@ -7,6 +7,7 @@ import { growVessels, layVessels } from './vessels.js';
 import * as SH from './shaders.js';
 import { Jiggle } from './jiggle.js';
 import { findJaw, landmarks } from './jaw.js';
+import { Skin } from './skin.js';
 
 const KEY = new THREE.Vector3(-0.44, 0.66, 0.61).normalize();       // the lamp, in view space
 const EXIT_R = { 'left orbit': 17, 'right orbit': 17, nose: 12, 'foramen magnum': 17, 'left ear': 10, 'right ear': 10, face: 34 };
@@ -84,14 +85,16 @@ export class Viewer {
   _passes() {
     const N = 1536;
     const rt = (w, h, depth) => { const r = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: !!depth }); if (depth) { r.depthTexture = new THREE.DepthTexture(w, h); r.depthTexture.type = THREE.UnsignedIntType; r.depthTexture.minFilter = r.depthTexture.magFilter = THREE.NearestFilter; } return r; };
-    this.rtShadow = rt(N, N, true); this.rtDepth = rt(4, 4, true); this.rtAO = rt(4, 4); this.rtBlur = rt(4, 4); this.rtBlur.texture.minFilter = this.rtBlur.texture.magFilter = THREE.LinearFilter;
+    this.rtShadow = rt(N, N, true); this.rtDepth = rt(4, 4, true); this.rtAO = rt(4, 4); this.rtBlur = rt(4, 4); this.rtBlur.texture.minFilter = this.rtBlur.texture.magFilter = THREE.LinearFilter; this.rtHole = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.lamp = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
     this.u = {
       tAO: { value: this.rtBlur.texture }, tShadow: { value: this.rtShadow.depthTexture }, tNoise: { value: noiseTexture() }, uShadowM: { value: new THREE.Matrix4() },
-      uRes: { value: new THREE.Vector2(1, 1) }, uKey: { value: KEY }, uFx: { value: 1 }, uGore: { value: 1 }, uPulse: { value: 0 }, uJaw: { value: new THREE.Matrix4() }, ...this.jiggle.u,
+      uRes: { value: new THREE.Vector2(1, 1) }, uKey: { value: KEY }, uFx: { value: 1 }, uGore: { value: 1 }, uPulse: { value: 0 }, uJaw: { value: new THREE.Matrix4() }, uFit: { value: new THREE.Vector2() },
+      tHole: { value: null }, uOver: { value: 0 }, uTone: { value: new THREE.Vector3(1, 1, 1) }, uBack: { value: 0 }, uHide: { value: 0 }, ...this.jiggle.u,
     };
-    this.depthMat = new THREE.ShaderMaterial({ vertexShader: SH.DEPTH_VS, fragmentShader: SH.DEPTH_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uJaw: this.u.uJaw, uCut: { value: 0 }, uCutAt: { value: 0 } } });
-    this.shadowMat = new THREE.ShaderMaterial({ vertexShader: SH.SHADOW_VS, fragmentShader: SH.SHADOW_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uJaw: this.u.uJaw, uCut: { value: 0 }, uPlane: { value: new THREE.Vector4() } } });
+    this.u.tHole.value = this.rtHole.texture;
+    this.depthMat = new THREE.ShaderMaterial({ vertexShader: SH.DEPTH_VS, fragmentShader: SH.DEPTH_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uJaw: this.u.uJaw, uFit: { value: new THREE.Vector2() }, uCut: { value: 0 }, uCutAt: { value: 0 } } });
+    this.shadowMat = new THREE.ShaderMaterial({ vertexShader: SH.SHADOW_VS, fragmentShader: SH.SHADOW_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uJaw: this.u.uJaw, uFit: { value: new THREE.Vector2() }, uCut: { value: 0 }, uPlane: { value: new THREE.Vector4() } } });
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const quad = (fs, uniforms) => { const s = new THREE.Scene(), m = new THREE.Mesh(tri, new THREE.ShaderMaterial({ vertexShader: SH.QUAD_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })); m.frustumCulled = false; s.add(m); return { s, u: uniforms }; };
     this.qAO = quad(SH.AO_FS, { tDepth: { value: this.rtDepth.depthTexture }, uInv: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() } });
@@ -102,6 +105,7 @@ export class Viewer {
     const c = this.renderer.domElement, w = c.width, h = c.height, k = Math.min(0.5, 900 / Math.max(w, h));
     const a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k));
     this.u.uRes.value.set(w, h);
+    const hw = Math.max(2, Math.round(w * 0.6)), hh = Math.max(2, Math.round(h * 0.6)); if (this.skin && (this.rtHole.width !== hw || this.rtHole.height !== hh)) this.rtHole.setSize(hw, hh);
     if (this.rtDepth.width !== a || this.rtDepth.height !== b) { for (const r of [this.rtDepth, this.rtAO, this.rtBlur]) r.setSize(a, b); }
     this.qAO.u.uPx.value.set(1 / a, 1 / b); this.qBlur.u.uPx.value.set(1 / a, 1 / b);
   }
@@ -109,6 +113,12 @@ export class Viewer {
     const R = this.renderer, cam = this.camera;
     if (!this.brain) { R.render(this.scene, cam); return; }
     this.u.uFx.value = this.fx > 0 ? 1 : 0;
+    const skin = this.skin && this.skin.group.visible;
+    if (skin) {
+      // which pixels are inside the tear
+      this._size(); cam.updateMatrixWorld(); this.skin.group.matrix.copy(cam.matrixWorld); this.skin.group.matrixWorldNeedsUpdate = true;
+      R.setRenderTarget(this.rtHole); R.render(this.skin.maskScene, cam); R.setRenderTarget(null); this.skin.group.visible = false;
+    }
     if (full && this.fx > 0) {
       this._size(); cam.updateMatrixWorld();
       const solid = this.skull.visible && this.skullMode !== 'glass', vis = this.skull.visible, cut = this.skullMode === 'cut' ? 1 : 0;
@@ -124,8 +134,8 @@ export class Viewer {
       // the cut only applies to the skull, so skull and flesh go in separately
       const flesh = [this.brain, ...(this.eyes || [])].filter(m => m.visible), show = (on) => flesh.forEach(m => { m.visible = on; });
       const both = (mat, target, c) => {
-        this.scene.overrideMaterial = mat; R.setRenderTarget(target); R.autoClear = true; this.skull.visible = false; mat.uniforms.uCut.value = 0; R.render(this.scene, c);
-        if (solid) { R.autoClear = false; show(false); this.skull.visible = true; mat.uniforms.uCut.value = cut; R.render(this.scene, c); show(true); R.autoClear = true; }
+        this.scene.overrideMaterial = mat; R.setRenderTarget(target); R.autoClear = true; this.skull.visible = false; mat.uniforms.uCut.value = 0; mat.uniforms.uFit.value.set(0, 0); R.render(this.scene, c);
+        if (solid) { R.autoClear = false; show(false); this.skull.visible = true; mat.uniforms.uCut.value = cut; mat.uniforms.uFit.value.copy(this.u.uFit.value); R.render(this.scene, c); show(true); R.autoClear = true; }
       };
       both(this.shadowMat, this.rtShadow, L); both(this.depthMat, this.rtDepth, cam);
       this.scene.overrideMaterial = null; this.skull.visible = vis; if (this.vessels) this.vessels.visible = ves;
@@ -134,6 +144,7 @@ export class Viewer {
       R.setRenderTarget(this.rtBlur); R.render(this.qBlur.s, this.flatCam);
       R.setRenderTarget(null);
     }
+    if (skin) this.skin.group.visible = true;
     R.render(this.scene, cam);
   }
 
@@ -351,7 +362,21 @@ export class Viewer {
   setPuppet(p) {
     const had = this.puppet; this.puppet = p; this.controls.enabled = !p;
     if (p && !had) { this.pp = null; this._pt = 0; this._zoom = 1; this._findJaw(); }
-    if (had && !p) { this.u.uJaw.value.identity(); this.camera.fov = 32; this._over = false; this.resize(); this.userMoved = false; this.zoomTouched = false; this.setView('front'); if (this.head) this._placeEyes(); this.jiggle.wake = true; }
+    if (had && !p) { this.u.uJaw.value.identity(); this.camera.fov = 32; this._over = false; this._offHead(); this.resize(); this.userMoved = false; this.zoomTouched = false; this.setView('front'); if (this.head) this._placeEyes(); this.jiggle.wake = true; }
+  }
+  _offHead() { if (this.skin) this.skin.group.visible = false; const u = this.u; u.uOver.value = u.uBack.value = u.uHide.value = 0; u.uFit.value.set(0, 0); u.uTone.value.set(1, 1, 1); this.canvas.style.opacity = ''; if (this.skull) this.skull.renderOrder = 2; this._fit = null; }
+  // put the skull inside the person in the picture: their skin over it, torn as far as the brain has come out
+  _onHead(p, s, k) {
+    const u = this.u, J = this.jawAt, M = this.marks; if (!p.lm) return;
+    if (!this.skin) { this.skin = new Skin(this.u); this.scene.add(this.skin.group); }
+    const S = this.skin, cm = 10 * M.iod / 63; S.lay(p.lm, p.size[0], p.size[1], p.pose, cm); S.group.visible = true; this.skull.renderOrder = -2;
+    const P = S.g.attributes.position, at = (i) => new THREE.Vector3().fromBufferAttribute(P, i), eye = at(33).add(at(133)).add(at(362)).add(at(263)).multiplyScalar(0.25);
+    // their mouth, their skull's mouth: the lower face is stretched until they meet, and the jaw opens as far as the lips do
+    const gap = Math.max(0, at(13).distanceTo(at(14)) - 0.35 * cm); s.lips = Math.min(1.15, gap / (85 * M.size) / 0.47);
+    if (J && J.mouth) { const want = (eye.distanceTo(at(13)) + 0.2 * cm) / (-J.mouth * M.size) - 1, f = Math.max(-0.12, Math.min(0.22, want)); this._fit = this._fit == null ? f : this._fit + (f - this._fit) * k(0.4); u.uFit.value.set(this._fit, M.eye[2] - 6); }
+    const T = this.tear ?? 0.16 + 0.84 * this.t ** 0.8; this._tear = this._tear == null ? T : this._tear + (T - this._tear) * k(0.2); S.u.uTear.value = this._tear;
+    u.uOver.value = this.active === 'free' ? 2 : 1; u.uBack.value = 7; u.uHide.value = this.exitsC && this.active !== 'free' ? this.exitsC.findIndex(e => e.name === 'foramen magnum') + 1 : 0;
+    if (p.tone) u.uTone.value.set(...p.tone);
   }
   _findJaw() {
     if (!this.head || this.jawAt || !this.stats.length) return;
@@ -376,22 +401,24 @@ export class Viewer {
     else if (gone && !p.over) { s.q.slerp(new THREE.Quaternion(), k(0.5)); s.at.lerp(new V3(), k(0.5)); }
     ease('jaw', seen ? p.jaw : 0, 0.03); ease('slide', seen ? p.slide : 0, 0.05); ease('side', seen ? p.side : 0, 0.035); ease('up', seen ? p.up : 0, 0.035); ease('pop', seen ? p.pop : 0, 0.07); ease('on', gone ? 0 : 1, 0.25);
     for (let i = 0; i < 2; i++) s.shut[i] += ((seen ? p.shut[i] : 0) - s.shut[i]) * k(0.03);
-    const V = s.q.clone().multiply(this.toFace), inv = V.clone().invert(), at = new V3();
+    const V = s.q.clone().multiply(this.toFace), cam = V.clone().invert(), at = new V3(); this._sim = V;
     if (p.over) {
       // on the picture: the tracker assumes a camera 63 degrees high, and the picture is cropped to fill the screen
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight, f = Math.max(w / p.over[0], h / p.over[1]), fov = 2 * Math.atan(Math.tan(63 * Math.PI / 360) * h / (p.over[1] * f)) * 180 / Math.PI;
       if (!this._over || Math.abs(C.fov - fov) > 1e-3) { this._over = true; C.fov = fov; this.resize(); }
-      at.copy(s.at).multiplyScalar(this.marks.iod / 63 / 1.1);
+      this.canvas.style.opacity = gone || (!seen && s.fresh) ? 0 : 1;
+      if (p.near) { cam.copy(p.near.q).multiply(this.toFace).invert(); at.copy(p.near.at); this._onHead(p, s, k); } else at.copy(s.at);
+      at.multiplyScalar(this.marks.iod / 63);
     } else {
-      if (this._over) { this._over = false; C.fov = 32; this.resize(); }
+      if (this._over) { this._over = false; C.fov = 32; this._offHead(); this.resize(); }
       const mid = new V3(...(this._lerp('mid', this.t) || [0, 0, 0])), want = 1.16 * this._wantDist() / this._zoom; if (!this._mid) { this._mid = mid.clone(); this._dist = want; }
       this._mid.lerp(mid, k(0.13)); this._dist += (want - this._dist) * k(0.13);
       const lim = 0.17 * this._dist, soft = (v, m) => m * Math.tanh(v / m);
       at.copy(this.origin).sub(this._mid).applyQuaternion(this.toFace).add(new V3(soft(s.at.x, lim), soft(s.at.y, 0.7 * lim), soft(s.at.z, 1.3 * lim) - this._dist));
     }
-    C.quaternion.copy(inv); C.position.copy(this.origin).sub(at.applyQuaternion(inv)); C.updateMatrixWorld();
+    C.quaternion.copy(cam); C.position.copy(this.origin).sub(at.applyQuaternion(cam)); C.updateMatrixWorld();
     // the jaw turns on its joint and slides forward as it opens
-    const J = this.jawAt; if (J && J.hinge) { const o = s.jaw, h = J.hinge, r = new THREE.Matrix4().makeRotationX(-0.47 * o), z = new THREE.Matrix4().makeRotationZ(0.11 * s.slide); this.u.uJaw.value.makeTranslation(0, h.y + 5 * o, h.z - 3 * o).multiply(z).multiply(r).multiply(new THREE.Matrix4().makeTranslation(0, -h.y, -h.z)); }
+    const J = this.jawAt; if (J && J.hinge) { const o = p.over && s.lips !== undefined ? (s.lipsNow = (s.lipsNow || 0) + ((seen ? s.lips : 0) - (s.lipsNow || 0)) * k(0.02)) : s.jaw, h = J.hinge, r = new THREE.Matrix4().makeRotationX(-0.47 * o), z = new THREE.Matrix4().makeRotationZ(0.11 * s.slide); this.u.uJaw.value.makeTranslation(0, h.y + 5 * o, h.z - 3 * o).multiply(z).multiply(r).multiply(new THREE.Matrix4().makeTranslation(0, -h.y, -h.z)); }
     // how the middle of the head has sped up, for the tissue (depth is the shakiest reading, so it counts half)
     const now = new V3().copy(this.origin).negate().applyQuaternion(V).add(s.at), shove = new V3();
     if (s.last && seen) { const v = now.clone().sub(s.last).divideScalar(dt); v.z *= 0.5; shove.copy(v).sub(s.v); s.v.copy(v); } else s.v.set(0, 0, 0);
@@ -491,7 +518,7 @@ export class Viewer {
       }
       turned = this.controls.update();
     }
-    const wob = this.head ? this.jiggle.step(this._view().copy(this.camera.quaternion).invert(), dt, shove) : false;
+    const wob = this.head ? this.jiggle.step(pup && this._sim ? this._sim : this._view().copy(this.camera.quaternion).invert(), dt, shove) : false;
     if (wob || pup) this._rideEyes();
     const moved = turned || this.dirty || wob;
     // the stretched parts throb, twice a beat like a pulse; redrawn at 30 a second so a phone can keep up
