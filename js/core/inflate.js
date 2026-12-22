@@ -347,10 +347,11 @@ export function inflate(mesh, sdf, cavity, depth, userOpts = {}, onFrame = () =>
   const av0 = areaVolume(pos, tri);
   let total = av0.area, phase = 0;
   const frames = [], stats = [];
+  const when = new Uint8Array(nV).fill(255);          // the keyframe each vertex got out at (and stayed out)
   const record = (it) => {
     const av = areaVolume(pos, tri);
     let out = 0, all = 0;
-    for (let i = 0; i < nV; i++) { all += area0[i]; if (isOutside(i)) out += area0[i]; }
+    for (let i = 0; i < nV; i++) { all += area0[i]; if (isOutside(i)) { out += area0[i]; if (when[i] === 255) when[i] = frames.length; } else when[i] = 255; }
     const st = { iter: it, area: av.area, envelope: total, volume: av.volume, outside: out / all, spread, over: phase };
     if (eyes.length) st.eyes = eyes.map(e => ({ p: e.p.map(v => +v.toFixed(2)), g: e.g.map(v => +v.toFixed(3)), r: e.r }));
     if (bulges.length) st.bulges = bulges.map(b => +b.area.toFixed(0));
@@ -532,7 +533,9 @@ export function inflate(mesh, sdf, cavity, depth, userOpts = {}, onFrame = () =>
       if (settled >= 2) { if (!hasOver) break; phase = 1; itOver = it; }
     }
   }
-  return { frames, stats, quant: q, area0: av0.area, volume0: av0.volume };
+  // who: the exit whose bulge each vertex ends up in, -1 for what stays inside
+  mapBulges(); const who = Int8Array.from(label, (l, i) => when[i] === 255 ? -1 : l);
+  return { frames, stats, quant: q, area0: av0.area, volume0: av0.volume, who, when };
 }
 
 // No skull: smooth, and after every step scale about the centroid so the total area never changes.

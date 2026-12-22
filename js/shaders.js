@@ -37,19 +37,20 @@ vec3 room(vec3 R, float soft) {
 vec3 finish(vec3 c) { c *= 1.08; c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14); return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
 `;
 
+import { JIGGLE_GLSL } from './jiggle.js';
 const VS_HEAD = `
 varying vec3 vN; varying vec3 vP; varying vec3 vW;
 `;
 
-export const BRAIN_VS = VS_HEAD + `
+export const BRAIN_VS = VS_HEAD + JIGGLE_GLSL + `
 attribute float curv; attribute float thin; attribute vec3 rest;
 uniform float uPulse;
 varying float vC; varying float vT; varying vec3 vR;
 void main() {
   vC = curv; vT = thin; vR = rest;
-  vec3 p = position + normal * uPulse * thin;
+  vec3 n = normal, p = jiggle(position + normal * uPulse * thin, n);
   vW = p; vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vP = mv.xyz; vN = normalMatrix * normal;
+  vP = mv.xyz; vN = normalMatrix * n;
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -103,14 +104,14 @@ void main() {
   gl_FragColor = vec4(finish(lit + wet), 1.0);
 }`;
 
-export const VESSEL_VS = VS_HEAD + `
+export const VESSEL_VS = VS_HEAD + JIGGLE_GLSL + `
 attribute float kind; attribute float thin; attribute float across;
 uniform float uPulse; varying float vK; varying float vT; varying float vA;
 void main() {
   vK = kind; vT = thin; vA = across;
-  vec3 p = position + normal * uPulse * thin * 1.15;
+  vec3 n = normal, p = jiggle(position + normal * uPulse * thin * 1.15, n);
   vW = p; vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vP = mv.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * mv;
+  vP = mv.xyz; vN = normalMatrix * n; gl_Position = projectionMatrix * mv;
 }`;
 export const VESSEL_FS = COMMON + `
 varying float vK; varying float vT; varying float vA;
@@ -223,10 +224,10 @@ void main() {
   gl_FragColor = vec4(finish(c), 1.0);
 }`;
 
-export const DEPTH_VS = `varying float vNear; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vNear = mv.z; gl_Position = projectionMatrix * mv; }`;
+export const DEPTH_VS = JIGGLE_GLSL + `varying float vNear; void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 mv = modelViewMatrix * vec4(jiggle(position, n), 1.0); vNear = mv.z; gl_Position = projectionMatrix * mv; }`;
 export const DEPTH_FS = `precision highp float; uniform float uCut; uniform float uCutAt; varying float vNear; void main() { if (uCut > 0.5 && vNear > uCutAt) discard; gl_FragColor = vec4(1.0); }`;
 // the shadow pass has its own camera, so the cutaway is tested against the viewer's plane in world space
-export const SHADOW_VS = `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+export const SHADOW_VS = JIGGLE_GLSL + `varying vec3 vW; void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 w = modelMatrix * vec4(jiggle(position, n), 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 export const SHADOW_FS = `precision highp float; uniform float uCut; uniform vec4 uPlane; varying vec3 vW; void main() { if (uCut > 0.5 && dot(uPlane.xyz, vW) > uPlane.w) discard; gl_FragColor = vec4(1.0); }`;
 
 export const QUAD_VS = `varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;

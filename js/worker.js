@@ -62,7 +62,7 @@ onmessage = async (e) => {
         }
         postMessage({ type: 'frame', seq, frame, stat, k });
       });
-      postMessage({ type: 'done', area0: r.area0, volume0: r.volume0, frames: r.frames.length, exits: r.exits.map(x => x.name) });
+      postMessage({ type: 'done', area0: r.area0, volume0: r.volume0, frames: r.frames.length, exits: r.exits.map(x => x.name), who: r.who, when: r.when });
     }
   } catch (err) {
     postMessage({ type: 'error', message: (err && err.message) || String(err) });

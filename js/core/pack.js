@@ -66,6 +66,7 @@ export async function packBundle(b) {
     for (let i = 0; i < curv.length; i++) curv[i] = Math.round(127 * Math.max(-1, Math.min(1, b.curv[i])));
     sections.push(['curv', u8(curv)]);
   }
+  if (b.who) { sections.push(['who', u8(b.who)]); sections.push(['when', u8(b.when)]); }
   if (b.frames) { sections.push(['frames', encodeFrames(b.frames, steps(b.meta.stats, b.frames.length), T, q)]); counts.frames = b.frames.length; }
   if (b.freeFrames) { sections.push(['freeFrames', encodeFrames(b.freeFrames, steps(b.meta.freeStats, b.freeFrames.length), T, q)]); counts.freeFrames = b.freeFrames.length; }
   if (b.skullPos) sections.push(['skullPos', shuffle(u8(b.skullPos), 2)]);
@@ -91,6 +92,7 @@ export async function unpackBundle(arrayBuffer) {
   if (sec.frames) out.frames = decodeFrames(sec.frames, meta.frames, steps(meta.stats, meta.frames), q);
   if (sec.freeFrames) out.freeFrames = decodeFrames(sec.freeFrames, meta.freeFrames, steps(meta.freeStats, meta.freeFrames), q);
   if (sec.curv) { const c8 = new Int8Array(sec.curv.buffer); out.curv = new Float32Array(c8.length); for (let i = 0; i < c8.length; i++) out.curv[i] = c8[i] / 127; }
+  if (sec.who) { out.who = new Int8Array(sec.who.buffer); out.when = sec.when; }
   if (sec.brainTri) out.brainTri = undeltaTri(new Int32Array(unshuffle(sec.brainTri, 4).buffer));
   if (sec.skullPos) out.skullPos = new Int16Array(unshuffle(sec.skullPos, 2).buffer);
   if (sec.skullTri) out.skullTri = undeltaTri(new Int32Array(unshuffle(sec.skullTri, 4).buffer));

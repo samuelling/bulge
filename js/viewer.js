@@ -5,6 +5,7 @@ import { OrbitControls } from '../vendor/OrbitControls.js';
 
 import { growVessels, layVessels } from './vessels.js';
 import * as SH from './shaders.js';
+import { Jiggle } from './jiggle.js';
 
 const KEY = new THREE.Vector3(-0.44, 0.66, 0.61).normalize();       // the lamp, in view space
 const EXIT_R = { 'left orbit': 17, 'right orbit': 17, nose: 12, 'foramen magnum': 17, 'left ear': 10, 'right ear': 10, face: 34 };
@@ -44,6 +45,7 @@ export class Viewer {
     this.seq = { skull: { frames: [], stats: [], radii: [], mid: [], half: [] }, free: { frames: [], stats: [], radii: [], mid: [], half: [] } };
     this.active = 'skull'; this.t = 0; this.skullMode = 'bone'; this.shade = 'natural';
     this.still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.jiggle = new Jiggle(); if (this.still) this.jiggle.on = false;
     this._passes();
     this.dirty = true;
     const loop = () => { this._raf = requestAnimationFrame(loop); this._tick(); };
@@ -72,10 +74,10 @@ export class Viewer {
     this.lamp = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
     this.u = {
       tAO: { value: this.rtBlur.texture }, tShadow: { value: this.rtShadow.depthTexture }, tNoise: { value: noiseTexture() }, uShadowM: { value: new THREE.Matrix4() },
-      uRes: { value: new THREE.Vector2(1, 1) }, uKey: { value: KEY }, uFx: { value: 1 }, uGore: { value: 1 }, uPulse: { value: 0 },
+      uRes: { value: new THREE.Vector2(1, 1) }, uKey: { value: KEY }, uFx: { value: 1 }, uGore: { value: 1 }, uPulse: { value: 0 }, ...this.jiggle.u,
     };
-    this.depthMat = new THREE.ShaderMaterial({ vertexShader: SH.DEPTH_VS, fragmentShader: SH.DEPTH_FS, side: THREE.DoubleSide, uniforms: { uCut: { value: 0 }, uCutAt: { value: 0 } } });
-    this.shadowMat = new THREE.ShaderMaterial({ vertexShader: SH.SHADOW_VS, fragmentShader: SH.SHADOW_FS, side: THREE.DoubleSide, uniforms: { uCut: { value: 0 }, uPlane: { value: new THREE.Vector4() } } });
+    this.depthMat = new THREE.ShaderMaterial({ vertexShader: SH.DEPTH_VS, fragmentShader: SH.DEPTH_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uCut: { value: 0 }, uCutAt: { value: 0 } } });
+    this.shadowMat = new THREE.ShaderMaterial({ vertexShader: SH.SHADOW_VS, fragmentShader: SH.SHADOW_FS, side: THREE.DoubleSide, uniforms: { ...this.jiggle.u, uCut: { value: 0 }, uPlane: { value: new THREE.Vector4() } } });
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const quad = (fs, uniforms) => { const s = new THREE.Scene(), m = new THREE.Mesh(tri, new THREE.ShaderMaterial({ vertexShader: SH.QUAD_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false })); m.frustumCulled = false; s.add(m); return { s, u: uniforms }; };
     this.qAO = quad(SH.AO_FS, { tDepth: { value: this.rtDepth.depthTexture }, uInv: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() } });
@@ -139,7 +141,7 @@ export class Viewer {
   clear() {
     for (const k of ['brain', 'skull', 'vessels']) if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k].material.dispose(); this[k] = null; }
     for (const e of this.eyes || []) { this.scene.remove(e); e.geometry.dispose(); e.material.dispose(); }
-    this.eyes = []; this.ves = null;
+    this.eyes = []; this.ves = null; this.jig = null; this.exitsC = null;
     this.seq = { skull: { frames: [], stats: [], radii: [], mid: [], half: [] }, free: { frames: [], stats: [], radii: [], mid: [], half: [] } };
     this.active = 'skull'; this.area0 = null;
   }
@@ -159,6 +161,8 @@ export class Viewer {
     g.setAttribute('thin', new THREE.BufferAttribute(this.thin, 1).setUsage(THREE.DynamicDrawUsage));
     this.rest = new Float32Array(this.nV * 3); this.hasRest = false;
     g.setAttribute('rest', new THREE.BufferAttribute(this.rest, 3));
+    this.jig = new Float32Array(this.nV * 2);
+    g.setAttribute('jig', new THREE.BufferAttribute(this.jig, 2).setUsage(THREE.DynamicDrawUsage));
     g.setIndex(new THREE.BufferAttribute(head.brainTri, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2000);
     this.brainMat = new THREE.ShaderMaterial({
@@ -173,7 +177,7 @@ export class Viewer {
     let r2 = 0;
     for (let i = 0; i < sp.length; i++) sp[i] = (head.skullPos[i] + 32768) * q.step + q.lo[i % 3] - c[i % 3];
     for (let i = 0; i < sp.length; i += 3) r2 = Math.max(r2, sp[i] * sp[i] + sp[i + 1] * sp[i + 1] + sp[i + 2] * sp[i + 2]);
-    this.skullR = Math.sqrt(r2);
+    this.skullR = Math.sqrt(r2); this.jiggle.setSkull(sp); this.jiggle.fresh = true;
     this.box = { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] };
     for (let i = 0; i < sp.length; i += 3) for (let k = 0; k < 3; k++) { const v = sp[i + k]; if (v < this.box.lo[k]) this.box.lo[k] = v; if (v > this.box.hi[k]) this.box.hi[k] = v; }
     const sg = new THREE.BufferGeometry();
@@ -202,6 +206,7 @@ export class Viewer {
     const v = this.ves = growVessels(this.pos.slice(), this.head.brainTri, this.head.curv, st, end, eyes);
     const g = new THREE.BufferGeometry();
     for (const [k, a, n] of [['position', v.pos, 3], ['normal', v.nrm, 3], ['thin', v.thin, 1]]) g.setAttribute(k, new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage));
+    v.jig = new Float32Array(v.kind.length * 2); g.setAttribute('jig', new THREE.BufferAttribute(v.jig, 2).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('kind', new THREE.BufferAttribute(v.kind, 1)); g.setAttribute('across', new THREE.BufferAttribute(v.ca, 1)); g.setIndex(new THREE.BufferAttribute(v.idx, 1));
     this.vessels = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: SH.VESSEL_VS, fragmentShader: SH.VESSEL_FS, uniforms: this.u, side: THREE.DoubleSide }));
     this.vessels.frustumCulled = false; this.scene.add(this.vessels);
@@ -221,7 +226,8 @@ export class Viewer {
       m.position.set(...[0, 1, 2].map(k => A.p[k] + (B.p[k] - A.p[k]) * w - c[k]));
       const g = new THREE.Vector3(...[0, 1, 2].map(k => A.g[k] + (B.g[k] - A.g[k]) * w)).normalize();
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), g); m.material.uniforms.uRed.value = Math.min(1, this.t * 1.6);
-      m.userData = { p: m.position.toArray(), g: g.toArray(), r: A.r };
+      const far = Math.hypot(...[0, 1, 2].map(k => m.position.getComponent(k) + c[k] - st[0].eyes[i].p[k]));
+      m.userData = { p: m.position.toArray(), g: g.toArray(), r: A.r, loose: Math.max(0, Math.min(1, (far - 6) / 14)) };
     });
   }
 
@@ -281,15 +287,43 @@ export class Viewer {
       p[i + 1] = (A[i + 1] + (B[i + 1] - A[i + 1]) * w) * s + o1;
       p[i + 2] = (A[i + 2] + (B[i + 2] - A[i + 2]) * w) * s + o2;
     }
-    this._shade();
+    this._shade(); this._shapeJiggle(f);
     if (!this.hasRest && this.t === 0) { this.rest.set(p); this.hasRest = true; this.brain.geometry.attributes.rest.needsUpdate = true; }
     this._placeEyes();
     if (this.ves) this.vessels.geometry.setDrawRange(0, this.active === 'skull' ? Infinity : this.ves.own);
-    if (this.ves && this.vessels.visible) { layVessels(this.ves, p, this.nrm, this.thin, this.eyes.map(m => m.userData)); const v = this.vessels.geometry.attributes; v.position.needsUpdate = v.normal.needsUpdate = v.thin.needsUpdate = true; }
+    if (this.ves && this.vessels.visible) { layVessels(this.ves, p, this.nrm, this.thin, this.eyes.map(m => m.userData)); this._vesselJiggle(); const v = this.vessels.geometry.attributes; v.position.needsUpdate = v.normal.needsUpdate = v.thin.needsUpdate = true; }
     if (this.skullMat) this.skullMat.uniforms.uBlood.value = Math.min(1, 0.12 + 1.15 * Math.sqrt(this.t));
     const g = this.brain.geometry;
     g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; g.attributes.thin.needsUpdate = true;
     this.dirty = true;
+  }
+
+  // tell the jiggle which cortex hangs free at keyframe f, and how big each bulge is
+  _shapeJiggle(f) {
+    const h = this.head, J = this.jiggle; if (!this.jig) return;
+    if (this.active === 'free') J.shapeFree(this.pos, this.jig);
+    else if (h.who && h.exitsAt) {
+      if (!this.exitsC) this.exitsC = h.exitsAt.filter(e => e.gate).map(e => ({ name: e.name, gate: e.gate.map((v, k) => v - h.centre[k]), at: e.at.map((v, k) => v - h.centre[k]) }));
+      J.shape(this.pos, h.who, h.when, this.exitsC, f, this.jig);
+    } else { this.jig.fill(0); J.sizes([], false); }
+    this.brain.geometry.attributes.jig.needsUpdate = true;
+  }
+  _vesselJiggle() {
+    const v = this.ves, a = v.jig, j = this.jig;
+    for (let i = 0; i < v.m; i++) { const s = v.src[i * 6 + 2] * 2; for (let q = 0; q < 4; q++) { a[8 * i + 2 * q] = j[s]; a[8 * i + 2 * q + 1] = j[s + 1]; } }
+    this.vessels.geometry.attributes.jig.needsUpdate = true;
+  }
+  // the eyeballs ride on their bulges, and loll
+  _rideEyes() {
+    if (!this.exitsC) return;
+    const D = new THREE.Vector3(), g = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+    this.eyes.forEach((m, i) => {
+      const d = m.userData; if (!m.visible || !d.p) return;
+      const b = this.exitsC.findIndex(e => e.name === (i ? 'right orbit' : 'left orbit')); if (b < 0) return;
+      this.jiggle.carry(b, d.p, Math.max(0.01, this.jiggle.room(...d.p)), D).multiplyScalar(d.loose);
+      m.position.set(d.p[0] + D.x, d.p[1] + D.y, d.p[2] + D.z);
+      g.set(...d.g).addScaledVector(D, 0.035).normalize(); m.quaternion.setFromUnitVectors(Y, g);
+    });
   }
 
   // vertex normals, and how far each vertex's patch of sheet has been stretched since frame 0
@@ -360,6 +394,7 @@ export class Viewer {
     this.dirty = true;
   }
 
+  _view() { return this._vq || (this._vq = new THREE.Quaternion()); }
   _tick() {
     // ease the camera distance toward what frames the current bulge, unless the user has zoomed
     const at = performance.now(), ease = 1 - Math.exp(-Math.min(1000, at - (this._at || at)) / 130); this._at = at;
@@ -369,7 +404,10 @@ export class Viewer {
       const want = this._wantDist(), cur = this.camera.position.distanceTo(this.controls.target);
       if (Math.abs(want - cur) > 0.5) { this._place(cur + (want - cur) * ease, false); this.dirty = true; }
     }
-    const moved = this.controls.update() || this.dirty, now = performance.now();
+    const turned = this.controls.update(), now = performance.now();
+    const wob = this.head ? this.jiggle.step(this._view().copy(this.camera.quaternion).invert(), Math.max(0.001, Math.min(0.1, (now - (this._jt || now - 16)) / 1000))) : false; this._jt = now;
+    if (wob) this._rideEyes();
+    const moved = turned || this.dirty || wob;
     // the stretched parts throb, twice a beat like a pulse; redrawn at 30 a second so a phone can keep up
     let beat = false;
     if (this.head && !this.still && this.shade !== 'map' && this.active === 'skull' && this.t > 0.04 && this.throb !== false && now - (this._last || 0) > 32) {

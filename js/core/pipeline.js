@@ -30,7 +30,7 @@ export function build(seg, opts = {}, progress = () => {}, onFrame = () => {}) {
     quant: q, centre, dims: seg.dims, vox: seg.vox,
     brainTri: brain.tri, curv: brain.curv, skullPos, skullTri: skull.tri,
     // where blood goes: round every exit, and all over where a face used to be
-    exitsAt: [...seg.exits, ...(seg.torn ? [{ name: 'face', at: seg.torn }] : [])].map(e => ({ name: e.name, at: e.at.map(v => +(v * seg.vox).toFixed(1)) })),
+    exitsAt: [...seg.exits, ...(seg.torn ? [{ name: 'face', at: seg.torn }] : [])].map(e => ({ name: e.name, at: e.at.map(v => +(v * seg.vox).toFixed(1)), ...(e.gate ? { gate: e.gate.map(v => +(v * seg.vox).toFixed(1)) } : {}) })),
     euler: brain.euler, cutVoxels: brain.cutVoxels,
     tissue: seg.tissue, brainMl: seg.stats.brainMl, cavityMl: seg.stats.cavityMl, notes: seg.notes,
   };
@@ -39,5 +39,5 @@ export function build(seg, opts = {}, progress = () => {}, onFrame = () => {}) {
   const sim = inflate(brain, sdf, seg.cavity, depth, opts, onFrame.bind(null, head, 'skull'), { exits: seg.exits, eyeballs: seg.eyeballs, wall: wallArea(seg) });
   // and once more with nothing in the way
   const free = inflateFree(brain, q, opts, onFrame.bind(null, head, 'free'));
-  return { ...head, frames: sim.frames, stats: sim.stats, freeFrames: free.frames, freeStats: free.stats, area0: sim.area0, volume0: sim.volume0, exits: seg.exits };
+  return { ...head, frames: sim.frames, stats: sim.stats, freeFrames: free.frames, freeStats: free.stats, who: sim.who, when: sim.when, area0: sim.area0, volume0: sim.volume0, exits: seg.exits };
 }

@@ -74,6 +74,15 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
    and veins grown as shortest-path trees over the folded surface, bloodshot eyeballs on their
    optic nerves, a pulse, and blood round the exits. "Map" is the grey two-tone map on clean bone.
 
+10. **Jiggle** (`jiggle.js`). Turning the view turns the head in the room, so each bulge is treated
+    as a mass on it: a slow swing from the neck, a faster whip, a volume-keeping stretch along the
+    swing, and a twist that trails the rotation, each a damped spring at 2 to 4 Hz depending on the
+    bulge's size. Gravity points down the screen. Neighbouring bulges drag on each other, and no
+    vertex moves further than the nearest bone. The response to turning is about twice life size, or an
+    unhurried drag would barely stir them. The vertex shader applies it in the picture, shadow
+    and depth passes alike; it is display only and goes to sleep a few seconds after the last turn.
+    Off when the system asks for reduced motion.
+
 ## What it is not
 
 - Not a FreeSurfer-grade surface. It is a threshold surface with a topology fix, both
@@ -102,6 +111,6 @@ Any dial from the workshop can be passed as `key=value`. A `.bulge` file can be 
 the same picker as a T1, and saved from the About panel.
 
 URL parameters: `t` (0 to 1), `skull` (`glass`, `bone`, `cut`, `off`), `view` (`three`,
-`front`, `left`, `below`), `shade` (`natural`, `map`), `play=1`.
+`front`, `left`, `below`), `shade` (`natural`, `map`), `play=1`, `jiggle` (0 to 2.5, 1 is normal).
 
 three.js is vendored under `vendor/` (MIT).

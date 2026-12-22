@@ -132,7 +132,7 @@ function pushFrame(frame, stat, which = 'skull') {
 
 async function loadBundleBuffer(buf, label, sub) {
   const b = await unpackBundle(buf);
-  showSubject({ quant: b.meta.quant, centre: b.meta.centre, brainTri: b.brainTri, curv: b.curv, skullPos: b.skullPos, skullTri: b.skullTri, exitsAt: b.meta.exitsAt });
+  showSubject({ quant: b.meta.quant, centre: b.meta.centre, brainTri: b.brainTri, curv: b.curv, skullPos: b.skullPos, skullTri: b.skullTri, exitsAt: b.meta.exitsAt, who: b.who, when: b.when });
   b.frames.forEach((f, k) => pushFrame(f, b.meta.stats[k]));
   if (b.freeFrames) b.freeFrames.forEach((f, k) => pushFrame(f, b.meta.freeStats[k], 'free'));
   S.meta = b.meta;
@@ -175,6 +175,7 @@ function applyParams() {
   if (P.get('shade')) { viewer.setShade(P.get('shade')); $('shadeSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === viewer.shade)); }
   if (P.get('fx')) { viewer.lockFx = true; viewer.fx = +P.get('fx'); }
   if (P.get('still')) viewer.throb = false;
+  if (P.get('jiggle')) { viewer.jiggle.strength = Math.max(0, Math.min(2.5, +P.get('jiggle') || 0)); viewer.jiggle.on = viewer.jiggle.strength > 0; }
   if (P.get('t')) setT(+P.get('t'));
   if (P.get('play') || (!location.search && !viewer.still)) setTimeout(() => { if (S.t === 0 && !S.busy && $('flow').hidden && $('about').hidden) startPlay(); }, 1100);
 }
@@ -232,7 +233,7 @@ function onWorker(e) {
       $('flowMsg').textContent = `Inflating: ${(m.stat.outside * 100).toFixed(0)}% of cortex outside the skull`;
     }
   } else if (m.type === 'done') {
-    S.meta.stats = S.stats; S.meta.area0 = m.area0; S.meta.volume0 = m.volume0; S.meta.exits = m.exits;
+    S.meta.stats = S.stats; S.meta.area0 = m.area0; S.meta.volume0 = m.volume0; S.meta.exits = m.exits; S.head.who = m.who; S.head.when = m.when;
     setBusy(false); aboutStats();
     $('flow').hidden = true;
     S.source = S.pendingSource || 'own'; facing = 'face'; showFace();
@@ -393,7 +394,7 @@ $('saveBulge').addEventListener('click', async () => {
   try {
     if (S.skull !== 'off' && S.source === 'demo' && !viewer.has('free')) { const keep = S.skull; await setSkull('off'); await setSkull(keep); }
     const meta = { label: S.name, credit: S.source === 'demo' ? DEMO.credit : '', quant: S.head.quant, centre: S.head.centre, stats: S.stats, freeStats: S.freeStats, area0: S.meta.area0, euler: S.meta.euler, brainMl: S.meta.brainMl, cavityMl: S.meta.cavityMl, exits: S.meta.exits, exitsAt: S.head.exitsAt, opts: S.meta.opts };
-    const bytes = await packBundle({ meta, brainTri: S.head.brainTri, curv: S.head.curv, frames: S.frames, freeFrames: S.freeFrames.length ? S.freeFrames : undefined, skullPos: S.head.skullPos, skullTri: S.head.skullTri });
+    const bytes = await packBundle({ meta, brainTri: S.head.brainTri, curv: S.head.curv, who: S.head.who, when: S.head.when, frames: S.frames, freeFrames: S.freeFrames.length ? S.freeFrames : undefined, skullPos: S.head.skullPos, skullTri: S.head.skullTri });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
     a.download = (S.name.replace(/[^\w.-]+/g, '_') || 'brain') + '.bulge';
