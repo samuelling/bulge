@@ -131,28 +131,28 @@ Four steps (data, line up, model, results), or everything at once in the worksho
 the same worker as the inflation and in node, and uses no libraries. The panel is `js/lab.js` with `js/lab/`.
 
 **Data.** NIfTI runs, BIDS event tables (`onset`, `duration`, `trial_type`; csv and FSL's three columns work too), JSON
-sidecars for the repetition and slice times, and for receptive fields either pictures of the screen (`.npy` or NIfTI, one per
+sidecars for the TR and slice times, and for receptive fields either stimulus apertures (`.npy` or NIfTI, one frame per
 volume) or a recipe for wedges, rings and bars. BIDS names find each other. Runs are lined up with the T1 that was
 inflated, so that has to be loaded in the same visit; a saved `.bulge` holds surfaces but no scan.
 
-**Line up** (`align.js`, `prep.js`). Every volume is registered to the first run's average (six parameters, cubic
-resampling once at the end, slice times if the sidecar has them). That average is registered to the T1 by normalised
-mutual information and then by the contrast across the grey/white boundary. The page shows the result as a picture.
+**Line up** (`align.js`, `prep.js`). Every volume is registered to the first run's mean (six parameters, cubic
+resampling once at the end, slice times if the sidecar has them). That mean is registered to the T1 by normalised
+mutual information and then by its grey/white boundary (BBR). The page shows the result as a picture.
 
 **Onto the cortex** (`surfmap.js`). A vertex reads the signal at three depths, 0.6 to 2.2 mm below the grey/fluid surface.
 Only voxels some vertex reads are analysed. Both surfaces, in the skull and without, are sampled from their folded shape.
 
 **GLM** (`design.js`, `glm.js`, `stats.js`). Oversampled boxcars convolved with SPM's or Glover's response, optionally with
-time and width derivatives, or a free value per delay (FIR); cosine drifts; 6, 12 or 24 motion columns; a column per jump of the
-head; AR(1) noise per voxel. Runs are combined as fixed effects. t and F contrasts, thresholds by p, false discovery rate or
+time and dispersion derivatives, or a free value per delay (FIR); cosine drifts; 6, 12 or 24 motion regressors; spike regressors
+by framewise displacement; AR(1) prewhitening per voxel. Runs are combined as fixed effects. t and F contrasts, thresholds by p, false discovery rate or
 Bonferroni over the cortex.
 
-**Receptive fields** (`prf.js`). One round Gaussian window per voxel, after Dumoulin and Wandell (2008), with an optional exponent for
-compressive summation. The experiment is folded into small matrices first, so trying a window costs next to nothing: 2,000 windows on a
-grid, then Levenberg-Marquardt, about a millisecond a voxel. Maps of direction, distance, size, fit, and of which way
-round the view is mirrored (its sign flips at each border between early areas).
+**Receptive fields** (`prf.js`). One round Gaussian per voxel, after Dumoulin and Wandell (2008), with an optional exponent for
+compressive summation. The experiment is folded into small matrices first, so trying a receptive field costs next to nothing:
+2,000 on a grid, then Levenberg-Marquardt, about a millisecond a voxel. Maps of polar angle, eccentricity, size, variance
+explained and visual field sign, which flips at each border between early areas.
 
-**Correlation.** Touch a point and see what rises and falls with it, live.
+**Seed correlation.** Point anywhere and see the cortex that correlates with it, live.
 
 **The film.** Any run played back on the cortex. A stimulus that goes round is averaged over its rounds.
 
@@ -174,10 +174,10 @@ Maps leave as NIfTI (functional grid), CSV (vertices, or one spot's time course)
 
 - One person at a time. No standard space, no atlas, no group analysis.
 - No distortion correction: near the sinuses and ears the functional images are bent and dim, and stay so.
-- Blurring is done among cortex voxels in the volume, so it can leak across a narrow sulcus.
-- Hiding small patches tidies the picture. It is not cluster-level inference.
+- Smoothing is done among cortex voxels in the volume, so it can leak across a narrow sulcus.
+- Hiding small clusters tidies the picture. It is not cluster-level inference.
 - Receptive fields have no surround and no noise ceiling, and those centred beyond the edge of the screen are guesses.
-- Correlation gets motion, drift and (if asked) the task and the average signal taken out, and nothing for heartbeat or breathing.
+- Seed correlation has motion, drift and (if asked) the task and the global signal regressed out, and nothing for heartbeat or breathing.
 
 ## What the brain is not
 

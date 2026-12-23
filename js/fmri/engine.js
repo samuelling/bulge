@@ -69,7 +69,7 @@ export class Engine {
     for (const i of use) { const r = d.runs[i], T = r.frames, src = o.smooth ? smoothRows(r.Y, T, d.vox, d.dims, d.affine, o.smooth) : r.Y; for (let v = 0; v < nv; v++) { let a = 0; for (let t = 0; t < T; t++) a += src[v * T + t]; a /= T; const k = 100 / Math.max(a, 1); for (let t = 0; t < T; t++) Y[v * m.T + t0 + t] = src[v * T + t] * k - 100; } t0 += T; } return { d, o, m, Y, use, nv };
   }
   prf(key, opts) {
-    const { d, o, m, Y, use, nv } = this.prfInput(key, opts); let last = 0; d.prf = fitPrf(m, Y, nv, { floor: o.floor, negative: o.negative, sink: (what, p, out) => { const now = Date.now(); this.say({ type: 'step', msg: what === 'grid' ? 'Trying 2,000 windows on every voxel' : 'Refining the good ones', p: what === 'grid' ? 0.35 * p : 0.35 + 0.65 * p }); if (now - last > 700) { last = now; d.prf = out; this.say({ type: 'partial', key, maps: this.prfMaps(key, false) }); } } });
+    const { d, o, m, Y, use, nv } = this.prfInput(key, opts); let last = 0; d.prf = fitPrf(m, Y, nv, { floor: o.floor, negative: o.negative, sink: (what, p, out) => { const now = Date.now(); this.say({ type: 'step', msg: what === 'grid' ? 'Grid search, 2,000 pRFs per voxel' : 'Refining the good fits', p: what === 'grid' ? 0.35 * p : 0.35 + 0.65 * p }); if (now - last > 700) { last = now; d.prf = out; this.say({ type: 'partial', key, maps: this.prfMaps(key, false) }); } } });
     d.prfModel = { m, Y, use }; return this.prfMaps(key);
   }
   prfMaps(key, sign = true) {
