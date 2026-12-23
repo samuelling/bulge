@@ -24,7 +24,8 @@ const BEFORE = 24, OVER = 50;
 export function regress(ev, times, tr, model) {
   const T = times.length, start = times[0] - BEFORE, end = times[T - 1] + times[T - 1] / (T - 1 || 1), n = Math.round((T - 1) / (times[T - 1] - times[0]) * (end - start) * OVER) + 1, dt = (end - start) / (n - 1), box = new Float64Array(n);
   const at = (t) => { const k = Math.ceil((t - start) / dt - 1e-9); return Math.max(0, Math.min(n - 1, k)); };
-  for (const e of ev) { const a = at(e.onset); let b = at(e.onset + e.duration); if (b === a && b < n - 1) b++; box[a] += e.weight ?? 1; box[b] -= e.weight ?? 1; }
+  // an event without a duration is one spike, as tall as it takes to weigh as much as a second of stimulus: t does not care, and percent change stays a number that means something
+  for (const e of ev) { const a = at(e.onset), w = (e.weight ?? 1) * (e.duration > 0 ? 1 : 1 / dt); let b = at(e.onset + e.duration); if (b === a && b < n - 1) b++; box[a] += w; box[b] -= w; }
   for (let i = 1; i < n; i++) box[i] += box[i - 1];
   // convolve by adding up a running difference: the boxcar only changes at onsets and offsets
   const jumps = []; for (let i = 0; i < n; i++) { const d = box[i] - (i ? box[i - 1] : 0); if (Math.abs(d) > 1e-12) jumps.push(i, d); }

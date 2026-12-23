@@ -190,7 +190,7 @@ export function segment(ras, userOpts = {}, progress = () => {}) {
   // With strong grey/white contrast the split falls inside the white peak: "grey" is then only the white peak's shoulder,
   // and the real grey peak is the one below it
   if (GM >= t2 - 1 && CSF < t1 - 4 && CSF > 0.42 * WM && CSF < 0.88 * WM) { GM = CSF; CSF = Math.round(0.35 * GM); }
-  if (!(GM < 0.93 * WM && GM > 0.4 * WM)) { GM = Math.round(0.74 * WM); notes.push('Grey/white contrast looked odd; used a typical ratio.'); }
+  if (!(GM < 0.93 * WM && GM > 0.4 * WM)) { GM = Math.round(0.74 * WM); notes.push('Gray/white contrast looked odd; used a typical ratio.'); }
   if (!(CSF < 0.75 * GM)) { CSF = Math.round(0.35 * GM); }
   const tLo = Math.round(CSF + 0.5 * (GM - CSF)), tHi = Math.min(255, Math.round(WM + 0.9 * (WM - GM)));
 

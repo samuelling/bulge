@@ -7,6 +7,7 @@ import { sampler, project, touched, smoothRows, neighbours, fieldSign, PER } fro
 import { buildDesign, inflation, jumps, cosines } from './design.js';
 import { fitRun, contrast } from './glm.js';
 import { prfModel, fitPrf, prfCurve } from './prf.js';
+import { picture } from './check.js';
 import { lnTailT, lnTailF, tFromP, fFromP, fdr } from './stats.js';
 import { normalInverse, mul4, inv4, apply4 } from './mat.js';
 import { unpackRuns, unsqueeze, nifti } from './pack4.js';
@@ -37,7 +38,7 @@ export class Engine {
     const say = (msg, p) => this.say({ type: 'step', msg, p }), P = new Prep(anatomy(seg), whiteEdge(seg, seg.hind)); for (const r of this.raw) P.add(r.s, { name: r.name, ...info[r.name] });
     P.motion((m, p) => say(m, 0.55 * p)); const fit = P.align((m, p) => say(m, 0.55 + 0.15 * p)), F = P.runs[0], n = F.n, low = 0.18 * Float32Array.from(P.mean).sort()[Math.floor(n * 0.98)];
     say('Finding the cortex in the functional images', 0.72); const S = Object.values(this.surf).map(s => sampler(s.pos, s.tri, P.M, F.affine, F.dims, i => (P.mean[i] > low ? i : -1))), vox = touched(S); if (vox.length < 500) throw new Error('The functional runs hardly touch the brain in this T1. Are they from the same person and session?');
-    const Y = P.extract(vox, (m, p) => say(m, 0.75 + 0.25 * p)), d = { key: 'own', name: 'Your runs', vox, dims: F.dims, affine: Array.from(F.affine), M: Array.from(P.M), fit: { used: fit.used, moved: fit.moved, bbr: fit.bbr }, check: picture(P.mean, F.dims, F.affine, P.M, P.edge) };
+    const Y = P.extract(vox, (m, p) => say(m, 0.75 + 0.25 * p)), d = { key: 'own', name: 'Your runs', vox, dims: F.dims, affine: Array.from(F.affine), M: Array.from(P.M), fit: { used: fit.used, moved: fit.moved, bbr: fit.bbr }, check: picture(P.mean, F.dims, F.affine, P.M, P.anat, P.edge) };
     d.runs = P.runs.map((r, i) => ({ name: info[r.name]?.label || r.name, file: r.name, frames: r.frames, tr: r.tr, t0: r.tr / 2, motion: r.motion, events: info[r.name]?.events || null, order: info[r.name]?.order || null, Y: Y[i] })); this.sets.own = d; this._sample(d); this.raw = null; return this.describe('own');
   }
   setRun(key, i, patch) { const d = this.sets[key]; Object.assign(d.runs[i], patch); d.glm = null; return this.describe(key); }
@@ -131,10 +132,3 @@ const median = (a) => { const s = Float32Array.from(a).sort(); return s[s.length
 // which way the triangles wind: +1 if the visual field reads the right way round for someone looking at the cortex from outside
 function outward({ pos, tri }) { let v = 0; for (let t = 0; t < tri.length; t += 3) { const a = 3 * tri[t], b = 3 * tri[t + 1], c = 3 * tri[t + 2]; v += (pos[a] - pos[0]) * ((pos[b + 1] - pos[1]) * (pos[c + 2] - pos[2]) - (pos[b + 2] - pos[2]) * (pos[c + 1] - pos[1])) - (pos[a + 1] - pos[1]) * ((pos[b] - pos[0]) * (pos[c + 2] - pos[2]) - (pos[b + 2] - pos[2]) * (pos[c] - pos[0])) + (pos[a + 2] - pos[2]) * ((pos[b] - pos[0]) * (pos[c + 1] - pos[1]) - (pos[b + 1] - pos[1]) * (pos[c] - pos[0])); } return v > 0 ? 1 : -1; }
 
-// Three slices through the average functional image with the T1's grey/white boundary drawn over it: does it fit?
-export function picture(mean, dims, affine, M, edge) {
-  const [nx, ny, nz] = dims, T = mul4(inv4(affine), M), top = Float32Array.from(mean).sort()[Math.floor(mean.length * 0.995)] || 1, d = [0, 1, 2].map(k => Math.hypot(affine[k], affine[4 + k], affine[8 + k])), sc = 1.15, pts = []; const c = [0, 0, 0]; for (let i = 0; i < edge.p.length; i += 3) { const q = apply4(T, edge.p[i], edge.p[i + 1], edge.p[i + 2]); pts.push(q); for (let k = 0; k < 3; k++) c[k] += q[k] / (edge.p.length / 3); }
-  const at = (x, y, z) => { const a = Math.max(0, Math.min(nx - 1.001, x)), b = Math.max(0, Math.min(ny - 1.001, y)), e = Math.max(0, Math.min(nz - 1.001, z)), i = (a | 0) + nx * ((b | 0) + ny * (e | 0)), u = a % 1, v = b % 1; return ((mean[i] * (1 - u) + mean[i + 1] * u) * (1 - v) + (mean[i + nx] * (1 - u) + mean[i + nx + 1] * u) * v); };
-  const pan = [[0, 1, 2], [0, 2, 1], [1, 2, 0]].map(([h, v, s]) => { const W = Math.round(dims[h] * d[h] * sc), H = Math.round(dims[v] * d[v] * sc), im = new Uint8ClampedArray(W * H * 4), S = c[s] + (s === 0 ? 8 : 0), flip = affine[4 * 0 + 0] < 0 && h === 0; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = [0, 0, 0]; q[h] = (flip ? W - 1 - i : i) / sc / d[h]; q[v] = (H - 1 - j) / sc / d[v]; q[s] = Math.round(S); const g = Math.min(255, 235 * at(...q) / top), o = 4 * (j * W + i); im[o] = im[o + 1] = im[o + 2] = g; im[o + 3] = 255; } for (const q of pts) if (Math.abs(q[s] - Math.round(S)) < 0.35 / d[s] * 1.5) { let i = Math.round(q[h] * d[h] * sc); if (flip) i = W - 1 - i; const j = H - 1 - Math.round(q[v] * d[v] * sc); if (i < 0 || j < 0 || i >= W || j >= H) continue; const o = 4 * (j * W + i); im[o] = 255; im[o + 1] = 120; im[o + 2] = 60; } return { W, H, im }; });
-  const W = pan.reduce((s, p) => s + p.W, 0) + 8, H = Math.max(...pan.map(p => p.H)), out = new Uint8ClampedArray(W * H * 4); let x = 0; for (const p of pan) { const y0 = (H - p.H) >> 1; for (let j = 0; j < p.H; j++) out.set(p.im.subarray(j * p.W * 4, (j + 1) * p.W * 4), 4 * ((j + y0) * W + x)); x += p.W + 4; } return { w: W, h: H, data: out };
-}

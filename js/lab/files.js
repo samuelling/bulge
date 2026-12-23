@@ -13,10 +13,22 @@ export function fits(side, run) { const a = parts(side), b = parts(run); let s =
 
 // BIDS-style tables with a header (onset, duration, trial_type), or bare onset / duration / weight columns
 export function readEvents(text, name) {
-  const rows = text.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#')); if (!rows.length) throw new Error(name + ' is empty.'); const sep = rows[0].includes('\t') ? '\t' : rows[0].includes(',') ? ',' : /\s+/, cut = (l) => l.split(sep).map(v => v.trim().replace(/^"|"$/g, '')), head = cut(rows[0]).map(v => v.toLowerCase()), num = (v) => (v === undefined || v === '' || v === 'n/a' ? NaN : +v);
+  const rows = text.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#')); if (!rows.length) throw new Error(name + ' is empty.'); const top = rows[0], sep = top.includes('\t') ? '\t' : top.includes(';') ? ';' : top.includes(',') ? ',' : /\s+/, cut = (l) => l.split(sep).map(v => v.trim().replace(/^"|"$/g, '')), head = cut(top).map(v => v.toLowerCase());
+  // (where spreadsheets write 0,5 for a half, they put semicolons between the columns)
+  const num = (v) => (v === undefined || v === '' || v === 'n/a' ? NaN : +(sep === ',' ? v : v.replace(',', '.')));
   if (head.every(v => num(v) === num(v))) { const label = stem(name).replace(/^.*[_/]/, ''); return rows.map(cut).map(c => ({ onset: num(c[0]), duration: num(c[1]) || 0, weight: c[2] === undefined ? 1 : num(c[2]), name: label })).filter(e => e.onset === e.onset); }
   const on = head.indexOf('onset'), du = head.indexOf('duration'), ty = ['trial_type', 'condition', 'name', 'stim_type', 'event_type', 'type'].map(k => head.indexOf(k)).find(i => i >= 0) ?? -1, we = ['modulation', 'weight', 'amplitude'].map(k => head.indexOf(k)).find(i => i >= 0) ?? -1; if (on < 0) throw new Error(`${name} has no “onset” column, so I cannot tell when anything happened.`);
   return rows.slice(1).map(cut).map(c => ({ onset: num(c[on]), duration: du < 0 ? 0 : num(c[du]) || 0, name: ty < 0 ? 'event' : c[ty], ...(we >= 0 && num(c[we]) === num(c[we]) ? { weight: num(c[we]) } : {}) })).filter(e => e.onset === e.onset && e.name && e.name !== 'n/a');
+}
+
+// what a run's events add up to, and the slips that are easy to make. secs: how long the run lasts
+const clock = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`, many = (n, one) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
+export function aboutEvents(ev, secs) {
+  if (!ev.length) return { text: '', warn: '' }; const names = new Set(ev.map(e => e.name)).size, end = Math.max(...ev.map(e => e.onset + e.duration)), last = Math.max(...ev.map(e => e.onset)), late = secs ? ev.filter(e => e.onset >= secs).length : 0; let warn = '';
+  if (late && last > 20 * secs && last / 1000 <= secs) warn = `The last event starts at ${Math.round(last).toLocaleString('en-US')} s, but the run lasts ${Math.round(secs)} s. Are the times in milliseconds? They are read as seconds.`;
+  else if (late) warn = `${late === ev.length ? 'All the events start' : late === 1 ? '1 event starts' : late + ' events start'} after the run has ended (${clock(secs)}) and ${late === 1 ? 'counts' : 'count'} for nothing. Is this the right file, with times in seconds?`;
+  else if (names > 6 && names > 0.7 * ev.length) warn = `${many(names, 'name')} for ${many(ev.length, 'event')}: nearly every event is a condition of its own, so there is little to compare. Give events of one kind the same name.`;
+  return { text: `${many(ev.length, 'event')}, ${many(names, 'condition')}${secs && !late ? `, the last ends at ${clock(end)} of ${clock(secs)}` : ''}`, warn };
 }
 
 export function readNpy(buf, name) {

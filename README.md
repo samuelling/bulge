@@ -127,17 +127,51 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
 
 ## The fMRI lab
 
-Four steps (data, line up, model, results), or everything at once in the workshop. The arithmetic is in `js/fmri/`, runs in
-the same worker as the inflation and in node, and uses no libraries. The panel is `js/lab.js` with `js/lab/`.
+Four steps (data, line up, model, results), everything at once in the workshop, or a tutorial that walks you through. The
+arithmetic is in `js/fmri/`, runs in the same worker as the inflation and in node, and uses no libraries. The panel is
+`js/lab.js` with `js/lab/`.
+
+**Tutorial** (`js/lab/tour.js`). Three chapters: find the face area (GLM), map a visual field (pRF), use your own scans. Each
+step says one thing, puts a ring round one real control and waits for you to use it, or does it for you. The lab underneath
+stays live, so nothing in it is staged, and the map is held back until the step that makes it. The steps are plain data at the
+top of the file: change a sentence there and that is the whole job.
 
 **Data.** NIfTI runs, BIDS event tables (`onset`, `duration`, `trial_type`; csv and FSL's three columns work too), JSON
 sidecars for the TR and slice times, and for receptive fields either stimulus apertures (`.npy` or NIfTI, one frame per
 volume) or a recipe for wedges, rings and bars. BIDS names find each other. Runs are lined up with the T1 that was
 inflated, so that has to be loaded in the same visit; a saved `.bulge` holds surfaces but no scan.
 
+### Event files
+
+A plain text table, one file per run and one row per event, named after its run:
+`sub-01_task-faces_run-1_events.tsv` goes with `sub-01_task-faces_run-1_bold.nii.gz`.
+
+```
+onset	duration	trial_type
+11.995	16	faces
+35.988	16	scenes
+59.996	16	bodies
+```
+
+| Column | | What it holds |
+| --- | --- | --- |
+| `onset` | needed | When it started, in seconds from the first volume in the file. If volumes were dropped from the start, count from the first one kept. |
+| `duration` | | How long it lasted, in seconds. 0, or no such column, makes it a brief event, and its percent change is given as if it had lasted a second. |
+| `trial_type` | | The condition, spelled the same way in every run. `condition`, `name`, `stim_type`, `event_type` and `type` are read too. |
+| `modulation` | | Scales the event up or down, for parametric designs. `weight` and `amplitude` are read too. |
+
+Tabs, commas, semicolons or spaces between the columns all work; other columns are ignored, and so are rows without an onset or
+with `n/a` for a name. Rest does not get a row. A file without a header is read as FSL's three columns (onset, duration, weight),
+one file per condition, with the condition taken from the last part of the file name. Files whose names do not match a run can be
+paired by hand. The lab says what it read from each file, and speaks up when the times look like milliseconds, when events
+start after the run has ended, and when nearly every event is a condition of its own.
+
+### How it works
+
 **Line up** (`align.js`, `prep.js`). Every volume is registered to the first run's mean (six parameters, cubic
 resampling once at the end, slice times if the sidecar has them). That mean is registered to the T1 by normalised
-mutual information and then by its grey/white boundary (BBR). The page shows the result as a picture.
+mutual information and then by its grey/white boundary (BBR). The page shows the result as a picture (`check.js`):
+the T1's white-matter outline on the mean functional image.
 
 **Onto the cortex** (`surfmap.js`). A vertex reads the signal at three depths, 0.6 to 2.2 mm below the grey/fluid surface.
 Only voxels some vertex reads are analysed. Both surfaces, in the skull and without, are sampled from their folded shape.
@@ -211,8 +245,8 @@ the same picker as a T1, and saved from the About panel.
 URL parameters: `t` (0 to 1), `skull` (`glass`, `bone`, `cut`, `off`), `view` (`three`,
 `front`, `back`, `left`, `below`), `shade` (`natural`, `map`), `play=1`, `jiggle` (0 to 2.5, 1 is normal), `cam=1` (start
 the webcam), `over=1` (start it "on my head"), `tear`
-(0 to 1, how much skin is gone; it follows the slider otherwise), `lab` (`prf`, `glm`, or a step from 1 to 4: straight
-to the fMRI lab).
+(0 to 1, how much skin is gone; it follows the slider otherwise), `lab` (`prf`, `glm`, `tutorial`, or a step from 1 to 4: straight
+to the fMRI lab), `tutorial` (`faces`, `view` or `own`: straight into one chapter).
 
 Vendored under `vendor/`: three.js (MIT), and in `vendor/face/` MediaPipe tasks-vision 1.5.0 with its
 face landmarker model (Apache-2.0).

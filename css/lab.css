@@ -7,7 +7,7 @@
 .lab { overflow: hidden; position: fixed; right: 0; bottom: 0; top: calc(60px + env(safe-area-inset-top)); width: var(--labW); display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); border-top: 1px solid var(--line); border-radius: 16px 0 0 0; z-index: 6; }
 .lab.over { outline: 2px dashed var(--hot); outline-offset: -8px; }
 .labTop { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 16px; }
-.labTop > b { flex: 1; font-size: 16px; font-weight: 800; }
+.labTop > b { flex: 1; font-size: 16px; font-weight: 800; white-space: nowrap; }
 .ico { width: 34px; height: 34px; display: grid; place-items: center; font-size: 24px; line-height: 1; color: var(--dim); border-radius: 9px; }
 .ico.s { width: 28px; height: 28px; font-size: 19px; }
 .ico:hover { color: var(--ink); background: rgba(236, 229, 211, .07); }
@@ -125,7 +125,7 @@
 .swatches span { display: inline-flex; align-items: center; gap: 5px; }
 .swatches i { width: 10px; height: 10px; border-radius: 3px; } .swatches i.g { background: #6a665e; }
 .dm { width: 100%; display: block; border-radius: 6px; margin: 10px 0 4px; cursor: crosshair; }
-.check { width: 100%; display: block; border-radius: 8px; background: #000; margin: 8px 0; }
+.check { width: 100%; display: block; border-radius: 8px; background: #000; margin: 8px 0; object-fit: contain; }
 .pad { display: block; border-radius: 50%; } .pad.big { width: 150px; flex: none; } .aim { cursor: crosshair; touch-action: none; }
 .stimRow { display: flex; gap: 14px; align-items: center; margin: 8px 0; } .stimRow .ctl { margin: 0 0 6px; } .stimRow .seg.wrap { background: none; padding: 0; gap: 4px; } .stimRow .seg.wrap button { box-shadow: inset 0 0 0 1px var(--line); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .two figure { margin: 0; } .two .pad.big { width: 100%; } .two figcaption { text-align: center; font-size: 12px; color: var(--dim); margin-top: 5px; }
@@ -134,10 +134,11 @@
 .labKey { position: fixed; left: 14px; top: calc(70px + env(safe-area-inset-top)); width: 176px; z-index: 4; padding: 11px 13px; border-radius: 13px; background: rgba(18, 20, 23, .84); border: 1px solid var(--line); font-size: 12px; color: #ddd6c6; }
 .labKey b { display: block; font-size: 13px; line-height: 1.3; margin-bottom: 8px; color: var(--ink); }
 .labKey small { display: block; font-size: 11.5px; line-height: 1.4; color: var(--dim); margin-top: 7px; }
-.labKey .pad { width: 116px; height: 116px; margin: 0 auto; }
+.labKey .pad { width: 116px; height: 116px !important; margin: 0 auto; }  /* (the drawing sets a height of its own) */
 .labKey .mini { margin-top: 9px; }
+.keyShort .labKey b, .keyShort .labKey small, .keyMin .labKey .mini { display: none; } .keyShort .labKey:has(.pad) { width: auto; padding: 8px; } .keyShort .labKey .pad { width: 44px; height: 44px !important; } .keyMin .labKey:has(.pad) { padding: 4px 7px 5px; } .keyOff .labKey { visibility: hidden; }
 .ramp { display: flex; } .ramp i { flex: 1; height: 10px; border-radius: 3px; } .ramp.two { gap: 3px; }
-.tk { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tk { display: flex; justify-content: space-between; gap: 7px; font-size: 11px; color: var(--dim); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .labKey .on { margin: 0; min-height: 20px; font-size: 13px; font-weight: 650; } .labKey .on i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; } .labKey .on em { font-style: normal; color: var(--dim); font-weight: 500; } .filmRow { margin-bottom: 9px; }
 .labTip { position: fixed; left: 0; top: 0; z-index: 7; pointer-events: none; padding: 5px 9px; border-radius: 8px; background: #23262b; border: 1px solid var(--line); font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -148,18 +149,53 @@
 .labSpot h3 { margin: 12px 0 4px; } .labSpot .facts p { font-size: 13px; line-height: 1.45; margin: 0 0 6px; color: #d8d2c3; } .labSpot .facts b { color: var(--ink); } .labSpot .pad.big { width: 138px; }
 .labSpot .seg.wrap { width: fit-content; }
 
+/* the tutorial: a paper card that sits on top of the live panel, and a ring round the thing to press */
+.coach { flex: none; margin: 10px 12px 6px; padding: 10px 14px 12px; border-radius: 14px; background: var(--ink); color: #1b1c1e; max-height: 66%; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, .3) transparent; } .look-only .coach { max-height: none; flex: 0 1 auto; } .look-only .labBody { display: none; }
+.coach[hidden] { display: none; } .coach:focus { outline: none; }
+.coachTop { display: flex; align-items: center; gap: 9px; font-size: 11.5px; font-weight: 650; color: #675f50; } .coachTop span { flex: 1; } .coachTop i { font-style: normal; font-variant-numeric: tabular-nums; } .coachTop .ico { color: #675f50; margin-right: -7px; } .coachTop .ico:hover { color: #000; background: rgba(0, 0, 0, .08); }
+.lab .coach h2 { font-size: 17px; margin: 0 0 5px; color: #121315; }
+.lab .coach p, .coach li { font-size: 13.5px; line-height: 1.48; color: #2c2b28; } .lab .coach p { margin: 6px 0; } .coach ul { margin: 6px 0; padding-left: 17px; } .coach li { margin: 4px 0; }
+.coach pre { margin: 7px 0; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, .07); font-size: 11.5px; line-height: 1.6; overflow-x: auto; color: #45423b; } .coach pre b { color: #000; }
+.lab .coach .coachAsk, .lab .coach .coachDone { margin: 9px 0 2px; padding: 9px 11px 9px 32px; border-radius: 10px; position: relative; color: #121315; }
+.coachAsk { background: #ffb3bc; font-weight: 550; } .coachAsk::before { content: "→"; position: absolute; left: 11px; font-weight: 800; } .coachAsk.wait { background: rgba(0, 0, 0, .07); }
+.coachDone { background: rgba(0, 0, 0, .07); } .coachDone::before { content: "✓"; position: absolute; left: 11px; font-weight: 800; color: #1c6b46; }
+.coachFoot { display: flex; align-items: center; gap: 8px; margin: 4px -14px -12px; padding: 7px 14px 12px; position: sticky; bottom: -12px; background: linear-gradient(to top, var(--ink) 78%, rgba(236, 229, 211, 0)); } .coachFoot:not(:has(button)) { display: none; } .coachFoot span { flex: 1; }
+.coachFoot button, .coachNext button { padding: 8px 13px; border-radius: 9px; font-size: 13px; font-weight: 650; color: #1b1c1e; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .28); } .coachFoot button:hover, .coachNext button:hover { box-shadow: inset 0 0 0 1.5px #1b1c1e; } .coach button.go { background: #17191c; color: var(--ink); box-shadow: none; }
+.coachNext { display: flex; flex-wrap: wrap; gap: 7px; } .lab .coach .coachMore { margin: 11px 0 6px; font-weight: 650; }
+.coach .mini { color: #1b1c1e; border-color: rgba(0, 0, 0, .3); } .coach .mini:hover { border-color: #000; }
+.evt { border-collapse: collapse; margin: 7px 0; font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; } .evt th, .evt td { text-align: left; padding: 3px 18px 3px 0; font-weight: 400; } .evt th { font-weight: 700; border-bottom: 1px solid currentColor; } .evt .more td { opacity: .62; font-family: Inter, system-ui, sans-serif; }
+.tourPoint { outline: 2.5px solid var(--hot) !important; outline-offset: 3px; } .tourPoint.press { animation: tourPulse 1.5s ease-out infinite; }
+@keyframes tourPulse { 0% { box-shadow: 0 0 0 3px rgba(255, 143, 156, .75); } 75%, 100% { box-shadow: 0 0 0 15px rgba(255, 143, 156, 0); } }
+.hello { display: flex; align-items: center; gap: 9px; margin: 12px 0 2px; padding: 9px 6px 9px 13px; border-radius: 12px; background: rgba(255, 143, 156, .13); } .lab .hello p { flex: 1; margin: 0; font-size: 12.5px; } .hello .mini { flex: none; background: var(--ink); color: #111; border-color: var(--ink); padding: 6px 11px; }
+.did { font-style: normal; color: #7fd1a5; margin-left: 7px; font-weight: 800; }
+.evHelp { margin: 12px 0; border: 1px solid var(--line); border-radius: 11px; padding: 0 13px; } .evHelp summary { cursor: pointer; padding: 10px 0; font-size: 13px; font-weight: 650; } .evHelp[open] { padding-bottom: 8px; } .evHelp ul { margin: 8px 0; padding-left: 17px; } .evHelp li { font-size: 13px; line-height: 1.48; color: #d8d2c3; margin: 4px 0; } .evHelp .evt { color: #ddd6c6; }
+.runs .evNote { color: var(--dim); font-size: 12px; } .runs .warn { padding-right: 8px; line-height: 1.45; }
+
 /* the rest of the page makes room */
 .labOn .dock { right: var(--labW); } .labOn .readouts { display: none; } .labOn .row { flex-wrap: wrap; justify-content: center; gap: 8px; } .labOn .camBox { right: calc(var(--labW) + 14px); }
 @media (min-width: 1120px) { .labOn.labSpotOn .dock { left: 350px; } }
-@media (min-width: 760px) and (max-width: 1000px) { :root { --labW: 344px; } }
+@media (min-width: 760px) and (max-width: 1000px) { :root { --labW: 344px; } .labTop { gap: 7px; } .labTop .seg button { padding: 7px; } }
 @media (max-width: 759px) {
   .lab { left: 0; top: auto; width: auto; height: 47dvh; border-left: 0; border-radius: 16px 16px 0 0; } .fold { display: grid; }
   .labFolded .lab { height: auto; } .labFolded .labSteps, .labFolded .labBody, .labFolded .labFoot, .labFolded .lab .labSpot { display: none; } .labFolded .fold svg { transform: rotate(180deg); }
   .labOn .dock { right: 0; bottom: 47dvh; padding-bottom: 8px; gap: 6px; background: linear-gradient(to top, rgba(8, 9, 10, .8) 40%, rgba(8, 9, 10, 0)); } .labFolded .dock { bottom: 58px; }
   .labOn .row > :not(#skullSeg) { display: none; } .labOn .ends { display: none; } .labOn .pump #play { width: 38px; height: 38px; }
-  .labKey { left: 8px; top: calc(62px + env(safe-area-inset-top)); width: 96px; padding: 7px 8px 8px; border-radius: 11px; } .labKey .pad { width: 68px; height: 68px; } .labKey b { font-size: 11px; margin-bottom: 6px; } .labKey small { display: none; } .tk { font-size: 10px; } .labKey .tk span:nth-child(2):nth-last-child(2) { display: none; }
+  .labKey { left: 8px; top: calc(62px + env(safe-area-inset-top)); width: 96px; padding: 7px 8px 8px; border-radius: 11px; } .labKey .pad { width: 68px; height: 68px !important; } .labKey b { font-size: 11px; margin-bottom: 6px; } .labKey small { display: none; } .tk { font-size: 10px; } .labKey .tk span:nth-child(2):nth-last-child(2) { display: none; }
   .labFoot:not(:has(.primary)) { display: none; }
   .labOn .camBox { right: 8px; } .labBtn { padding: 9px 11px; font-size: 12.5px; }
   .lab .labSpot { max-height: 62%; }
+  .labTop { gap: 6px; padding: 10px 8px 7px 13px; } .labTop > b { font-size: 15px; } .labTop .seg button { padding: 7px; font-size: 12px; } .labTop .ico { width: 30px; }
+  .labFolded .coach { display: none; }
+  .labOn .dock { bottom: var(--labH, 47dvh); }
+  .tourOn .lab { height: auto; max-height: 66dvh; } .tourOn .labSteps { display: none; } .tourOn .labBody { flex: 0 1 auto; height: 27dvh; } .tourOn .lab .labSpot { max-height: 29dvh; }
+  .tourOn:not(.look-panel) .labBody, .tourOn:not(.look-spot) .lab .labSpot { display: none; }
+  .tourOn .check { max-height: 25dvh; }
+  .coach { margin: 2px 10px 10px; max-height: 44dvh; } .coach.acted .coachText { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .labBusy .bar i.run { animation: none; width: 100% !important; } }
+@media (max-width: 345px) { .top { gap: 4px; padding-left: 9px; } .mark { font-size: 14px; letter-spacing: .03em; } .labTop > b { display: none; } .labTop .seg { flex: 1; justify-content: space-between; } }
+/* a short phone: while a step is about the panel, the panel gets the room of the sliders, which it has no use for */
+@media (max-width: 759px) and (max-height: 700px) {
+  .tourOn.look-panel .dock, .tourOn.look-only .dock { display: none; } .tourOn.look-panel .lab, .tourOn.look-only .lab { max-height: 74dvh; } .tourOn .labBody { height: 34dvh; }
+  .coach { padding: 8px 13px 10px; } .lab .coach h2 { font-size: 16px; margin-bottom: 3px; } .lab .coach p, .coach li { font-size: 13px; line-height: 1.42; } .lab .coach p { margin: 5px 0; } .coachFoot { margin: 2px -13px -10px; padding: 6px 13px 10px; bottom: -10px; }
+}
+@media (prefers-reduced-motion: reduce) { .labBusy .bar i.run { animation: none; width: 100% !important; } .tourPoint.press { animation: none; } }

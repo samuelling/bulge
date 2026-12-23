@@ -10,7 +10,8 @@ import { Prep } from '../js/fmri/prep.js';
 import { anatomy, whiteEdge } from '../js/fmri/edge.js';
 import { sampler, touched } from '../js/fmri/surfmap.js';
 import { packRuns, squeeze } from '../js/fmri/pack4.js';
-import { Engine, picture } from '../js/fmri/engine.js';
+import { Engine } from '../js/fmri/engine.js';
+import { picture } from '../js/fmri/check.js';
 import { mul4, inv4, apply4 } from '../js/fmri/mat.js';
 const [dir, apertures, bundle, out] = process.argv.slice(2), rd = (f) => { const b = fs.readFileSync(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
 const { seg } = await prepare(rd(dir + '/T1.nii.gz'), 'T1.nii.gz'), { mid } = midSurface(seg), hind = findHindbrain(seg, mid, findCallosum(seg, mid)), P = new Prep(anatomy(seg), whiteEdge(seg, hind)), sliceTimes = JSON.parse(fs.readFileSync(dir + '/side.json', 'utf8')).SliceTiming;
@@ -21,7 +22,7 @@ const surf = { skull: { pos: world(A.frames[0]), tri: A.brainTri }, pair: { pos:
 // retinotopy only needs the back of the brain
 const back = mul4(inv4(P.M), F.affine), y = all.map ? Float32Array.from(all, i => apply4(back, i % F.dims[0], ((i / F.dims[0]) | 0) % F.dims[1], (i / (F.dims[0] * F.dims[1])) | 0)[1]) : [], ys = Float32Array.from(y).sort(), cut = ys[0] + 0.42 * (ys[ys.length - 1] - ys[0]), rear = all.filter((_, k) => y[k] < cut); console.log('voxels', all.length, 'at the back', rear.length);
 const w = 64, h = 51, px = 26.5 / 64, deg = (v) => +(Math.atan(v / 63) * 180 / Math.PI).toFixed(4), stim = { w, h, x: Array.from({ length: w }, (_, i) => deg((i - 31.5) * px)), y: Array.from({ length: h }, (_, j) => deg((25 - j) * 21.2 / 51)) }, cyc = (f) => Array.from({ length: 90 }, (_, v) => (v < 2 || v >= 82 ? -1 : f((v - 2) % 16)));
-const order = [cyc(k => k), cyc(k => 31 - k), cyc(k => 15 - k), cyc(k => 16 + k)], check = picture(P.mean, F.dims, F.affine, P.M, P.edge), base = { dims: F.dims, affine: Array.from(F.affine), M: Array.from(P.M), fit: { used: fit.used, moved: +fit.moved.toFixed(2) }, check: { w: check.w, h: check.h }, credit: 'studyforrest · OpenNeuro ds000113, subject 01 · public domain (PDDL)' }, trim = (m) => m.map(p => p.map(v => +v.toFixed(5)));
+const order = [cyc(k => k), cyc(k => 31 - k), cyc(k => 15 - k), cyc(k => 16 + k)], check = picture(P.mean, F.dims, F.affine, P.M, P.anat, P.edge), base = { dims: F.dims, affine: Array.from(F.affine), M: Array.from(P.M), fit: { used: fit.used, moved: +fit.moved.toFixed(2) }, check: { w: check.w, h: check.h }, credit: 'studyforrest · OpenNeuro ds000113, subject 01 · public domain (PDDL)' }, trim = (m) => m.map(p => p.map(v => +v.toFixed(5)));
 const make = async (runs, vox, meta, more = {}) => { const keep = P.runs; P.runs = [keep[0], ...runs.map(i => keep[i])]; const Y = P.extract(vox).slice(1); P.runs = keep; const parts = { vox, check: new Uint8Array(check.data.buffer), ...more }; Y.forEach((v, k) => { const z = squeeze(v, keep[runs[k]].frames); parts['q' + k] = z.q; parts['m' + k] = z.mean; parts['s' + k] = z.step; }); return { meta: { ...base, ...meta }, parts }; };
 const p1 = await make([0, 1, 2, 3], rear, { name: 'Retinotopy', stim, runs: [0, 1, 2, 3].map(i => ({ name: R[i][1], frames: 90, tr: 2, t0: 1, order: order[i], motion: trim(P.runs[i].motion) })), notes: 'The two ring runs are labelled the other way round in the dataset. Read as labelled, eccentricity would grow toward the occipital pole, in this person and in subject 04. They are swapped here.' }, { stim: new Uint8Array(rd(apertures)) });
 { // fit it once, so that the page has maps to show at once

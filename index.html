@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0b0c0e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='14' r='11' fill='%23e9dfc8'/%3E%3Ccircle cx='16' cy='25' r='6' fill='%23ff8f9c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css?v=6">
-<link rel="stylesheet" href="css/lab.css?v=2">
+<link rel="stylesheet" href="css/lab.css?v=3">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
 <body>
@@ -75,7 +75,7 @@
       <button data-v="left" type="button">Side</button>
       <button data-v="below" type="button">Below</button>
     </div>
-    <div class="seg small" id="shadeSeg" role="group" aria-label="Brain colour">
+    <div class="seg small" id="shadeSeg" role="group" aria-label="Brain color">
       <button data-v="natural" class="on" type="button">Tissue</button>
       <button data-v="map" type="button">Map</button>
     </div>
@@ -155,15 +155,15 @@
     <ul>
       <li><b>Brain and skull</b> come from intensity and morphology alone: no atlas, no network. A T1 cannot tell bone from air, so sinuses are solid.</li>
       <li><b>The exits are carved.</b> A 1&nbsp;mm T1 does not resolve the optic canals or the cribriform plate, so the braincase is sealed all round and then opened where anatomy says: into each orbit (found from the eyeballs), down through the nasal cavity, out through each ear canal, and at the foramen magnum, with the spine taken away below it. On a defaced scan the sockets are opened where they usually sit, and there are no eyes.</li>
-      <li><b>The cortex</b> is the grey-matter/CSF boundary, grown from a single voxel so that it has the topology of a sphere and can unfold without tearing.</li>
+      <li><b>The cortex</b> is the gray-matter/CSF boundary, grown from a single voxel so that it has the topology of a sphere and can unfold without tearing.</li>
       <li><b>Up to the mark on the slider, inflation keeps area.</b> The surface is only allowed to grow back to its folded area, and cortex crowded against the bone slides along the surface toward the exits, so what comes out of an eye socket is cortex at its own scale, not a stretched patch. The area readout dips while the sulci close up and is back near 100% at the mark.</li>
       <li><b>Past the mark it is a balloon.</b> The cortex outside keeps swelling to about one and a half times its folded area and stretches thin, the way the rubber of a balloon does. Bulges that meet press on each other, and bone stays put throughout.</li>
-      <li><b>Turn it and it jiggles.</b> Each bulge is stuffed with tissue: a soft solid of centimetre cells that resists shearing, cannot be squeezed smaller, is lumpier in some places than others, and slaps against bone and against its neighbours. The swing starts at the neck of the bulge and travels out. Skin crowded together wrinkles and darkens; skin pulled tight pales over the folds pressing out from inside. Down is down the screen, so tip the head and everything hangs the other way. It is laid over the finished inflation and changes none of the numbers.</li>
+      <li><b>Turn it and it jiggles.</b> Each bulge is stuffed with tissue: a soft solid of centimeter cells that resists shearing, cannot be squeezed smaller, is lumpier in some places than others, and slaps against bone and against its neighbours. The swing starts at the neck of the bulge and travels out. Skin crowded together wrinkles and darkens; skin pulled tight pales over the folds pressing out from inside. Down is down the screen, so tip the head and everything hangs the other way. It is laid over the finished inflation and changes none of the numbers.</li>
       <li><b>Webcam: it is you.</b> The skull mirrors your head, the bulges feel every turn, nod and lurch, and the eyeballs look where you look and roll up when you blink. Raise your brows and the eyes pop. Opening your mouth swings the actual lower jaw on its joint in front of the ear: the scan gives a skull in one piece, so the jaw is cut free where the least bone has to be parted. “On my head” leaves your own live face in the picture and tears it open: the skin splits round the eyes and comes away as the brain does, or as far as you set it, and the bulges push out through the hole and shade the skin that is left. Hold still and look at the screen for the first second; “Center” does that again. The picture is read in this tab by Google’s MediaPipe face tracker (18&nbsp;MB, fetched once) and goes nowhere, and the camera is off whenever this page is out of sight.</li>
-      <li><b>What is real and what is dressing.</b> The skull, the cortex and the place of each eye come from the scan. The vessels are invented: trees grown over the folded surface that ride along as it stretches. So are the folds that press through the taut skin. The eyeballs’ looks, the optic nerves, the pulse and the blood are invented too. “Map” drops all of that but the eyes, and shows the grey two-tone curvature map from papers.</li>
+      <li><b>What is real and what is dressing.</b> The skull, the cortex and the place of each eye come from the scan. The vessels are invented: trees grown over the folded surface that ride along as it stretches. So are the folds that press through the taut skin. The eyeballs’ looks, the optic nerves, the pulse and the blood are invented too. “Map” drops all of that but the eyes, and shows the gray two-tone curvature map from papers.</li>
       <li><b>No skull</b> is a different run, not the same one with the bone hidden: each hemisphere inflates with nothing in its way, smoothing at constant area the way FreeSurfer does. Cerebellum and brainstem are taken off first.</li>
       <li><b>Pulled apart,</b> the halves stay joined by what joins them: the callosum, laid out over its own outline on the scan, and the small commissures below it. Where they are and how the callosum is shaped is measured. The fibres are drawn, not tracked.</li>
-      <li><b>The fMRI lab</b> takes functional scans from the scanner’s files to maps on this cortex, all in the tab: head motion, lining up with the T1, a general linear model with contrasts, population receptive fields, and correlation with whatever you point at. The sums match those of nilearn, and the demo’s regions match the ones its authors picked out by hand. One person at a time; no standard brain, no atlas, no groups.</li>
+      <li><b>The fMRI lab</b> takes functional scans from the scanner’s files to maps on this cortex, all in the tab: head motion, lining up with the T1, a general linear model with contrasts, population receptive fields, and correlation with whatever you point at. New to it? It has a tutorial. The sums match those of nilearn, and the demo’s regions match the ones its authors picked out by hand. One person at a time; no standard brain, no atlas, no groups.</li>
     </ul>
     <h3>The demo head</h3>
     <p><b>MRHead</b>, the de-identified full-head MR sample that ships with <a href="https://www.slicer.org/" target="_blank" rel="noopener">3D Slicer</a>, used under the Slicer License. 1&nbsp;×&nbsp;1&nbsp;×&nbsp;1.3&nbsp;mm, face and jaw included.</p>

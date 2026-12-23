@@ -354,12 +354,12 @@ const DIALS = [
   ['earMm', 'Ear passage', 'mm radius of the way out through each ear canal. 0 leaves the ears shut.', 0, 9, 0.5],
   ['backMm', 'Holes at the back', 'mm radius of two holes cut behind the visual cortex, one for each half. No skull has these. 0 leaves the back whole.', 0, 18, 1],
   ['evenShading', 'Even out shading', '1 corrects the coil’s bright and dim zones before anything else reads the scan.', 0, 1, 1],
-  ['boneStrict', 'Bone threshold', 'How dark counts as bone: 0 as dark as fluid, 0.5 halfway to grey matter.', 0, 0.5, 0.05],
+  ['boneStrict', 'Bone threshold', 'How dark counts as bone: 0 as dark as fluid, 0.5 halfway to gray matter.', 0, 0.5, 0.05],
   ['faceCloseMm', 'Face mending', 'Holes in the facial bones narrower than twice this are filled.', 0, 6, 0.4],
   ['vaultSmoothMm', 'Vault smoothing', 'mm of smoothing on the braincase. The face is left alone.', 0, 8, 0.5],
   ['Cortex'],
   ['surfMm', 'Mesh spacing', 'mm. Finer keeps more sulci and costs more time and memory.', 1, 2, 0.05],
-  ['sulcus', 'Sulcus opening', 'Where between CSF (0) and grey matter (1) the surface is cut. Higher opens the sulci.', 0.4, 0.85, 0.01],
+  ['sulcus', 'Sulcus opening', 'Where between CSF (0) and gray matter (1) the surface is cut. Higher opens the sulci.', 0.4, 0.85, 0.01],
   ['areaCap', 'Fold limit', 'Sulci are cut only as deep as keeps the folded area in proportion to the head. Higher keeps deeper folds, which may knot up. 0 is no limit.', 0, 1.6, 0.05],
   ['deepFillMm', 'Solid core', 'Everything deeper than this under the hull is treated as solid (ventricles, deep nuclei).', 12, 35, 1],
   ['Inflation'],
@@ -464,5 +464,6 @@ window.addEventListener('resize', measure);
 measure();
 
 setWho(); applyFlags();
-// ?lab goes straight to the fMRI lab, without fetching the first head for nothing (?lab=prf, glm, or a step from 1 to 4)
-if (P.has('lab')) { $('loading').hidden = true; window.ready = true; lab.open(P.get('lab')); } else loadDemo();
+// ?lab goes straight to the fMRI lab, without fetching the first head for nothing (?lab=prf, glm, tutorial, or a step from 1 to 4), and
+// ?tutorial=faces, view or own into one chapter of its tutorial
+if (P.has('lab') || P.has('tutorial')) { $('loading').hidden = true; window.ready = true; lab.open(P.has('tutorial') ? 'tutorial' : P.get('lab'), P.get('tutorial')); } else loadDemo();

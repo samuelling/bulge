@@ -46,6 +46,7 @@ function noiseTexture() {
 // them, another for the two hemispheres with no skull. The viewer works on whichever is showing.
 const SHEET = ['nV', 'tri', 'curv', 'pos', 'nrm', 'thin', 'area', 'area0', 'rest', 'hasRest', 'jig', 'lobe', 'ves', 'vessels'];
 
+const VIEWS = { front: [0, 1, 0.12], back: [0, -1, 0.12], left: [-1, 0, 0.08], right: [1, 0, 0.08], top: [0, 0.001, 1], below: [0.0, 0.5, -0.86], three: [-0.62, 0.76, 0.06] };
 export class Viewer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -147,7 +148,7 @@ export class Viewer {
   // ---------- pulling the hemispheres apart ----------
   // a: 0 together, 1 as far as they go. They part along the fissure, then swing open like a book toward whoever is looking.
   setApart(a) {
-    a = Math.max(0, Math.min(1, a)); if (!this.apart && a > 0) this._opens = null; this.apart = a; this._part(); this._mark(); this.dirty = true;
+    a = Math.max(0, Math.min(1, a)); if (!this.apart && a > 0) this._opens = this._hinge ? this._hinge.clone() : null; this.apart = a; this._part(); this._mark(); this.dirty = true;
   }
   _part() {
     const J = this.jiggle, H = J.u.uHemi.value, a = this.pair && !(this.puppet && this.puppet.over) ? this.apart : 0; J.apart = a;
@@ -594,8 +595,12 @@ export class Viewer {
     u.uEdge.value = this.shade === 'map' ? 0.12 : 0.45;
     this.dirty = true;
   }
+  // which way the halves open when they are pulled apart: toward a named view, or (null) toward wherever the camera is
+  hinge(name) { this._hinge = VIEWS[name] ? new THREE.Vector3(0, VIEWS[name][1], VIEWS[name][2]).normalize() : null; if (this._hinge && this.apart) { this._opens = this._hinge.clone(); this._parted = -1; } }
+  // to one of the named views, easing round to it instead of jumping
+  turn(name) { const v = VIEWS[name]; if (!v) return; this.userMoved = false; this.zoomTouched = false; this._turnTo = new THREE.Vector3(...v).normalize(); this.dirty = true; }
   setView(name) {
-    const v = { front: [0, 1, 0.12], back: [0, -1, 0.12], left: [-1, 0, 0.08], right: [1, 0, 0.08], top: [0, 0.001, 1], below: [0.0, 0.5, -0.86], three: [-0.62, 0.76, 0.06] }[name];
+    const v = VIEWS[name];
     if (!v) return;
     this.dir.set(v[0], v[1], v[2]).normalize(); this.userMoved = false; this._turnTo = null;
     const m = this._lerp('mid', this.t); if (m) this.controls.target.set(...m);
