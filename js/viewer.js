@@ -252,7 +252,7 @@ export class Viewer {
     const p = this.canvas.parentElement, w = p.clientWidth, h = p.clientHeight;
     if (!w || !h) return;
     // (resizing the canvas wipes it, so not when only the room around the head has changed)
-    const px = this.renderer.getPixelRatio(), size = [w, h, px].join(); if (size !== this._size) { this._size = size; this.renderer.setSize(w, h, false); }
+    const px = this.renderer.getPixelRatio(), size = [w, h, px].join(); if (size !== this._drawnAt) { this._drawnAt = size; this.renderer.setSize(w, h, false); }
     this.camera.aspect = w / h;
     // keep the subject centred in the space the top bar and the dock leave free
     const top = this.insetTop || 0, bottom = this.insetBottom || 0;
