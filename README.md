@@ -250,5 +250,5 @@ to the fMRI lab), `tutorial` (`faces`, `view` or `own`: straight into one chapte
 
 Vendored under `vendor/`: three.js (MIT), and in `vendor/face/` MediaPipe tasks-vision 1.5.0 with its
 face landmarker model (Apache-2.0). The MEGAzine mark in the corner of the start page is the one FlowScape
-has; its eight letters are built into `css/style.css`, cut from Bowlby One SC (© 2011 Vernon Adams) and Spline Sans (© 2021 The
+has, and fades after 30 seconds of use; its eight letters are built into `css/style.css`, cut from Bowlby One SC (© 2011 Vernon Adams) and Spline Sans (© 2021 The
 Spline Sans Project Authors), both under the SIL Open Font License 1.1 (https://openfontlicense.org).

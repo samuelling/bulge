@@ -463,6 +463,17 @@ new ResizeObserver(measure).observe($('dock'));
 window.addEventListener('resize', measure);
 measure();
 
+// the MEGAzine mark takes its bow after 30 seconds of use: seconds in which it was on the screen, with the page in view and a head to look
+// at. If somebody is pointing at it just then, or has a finger on the page, it waits for them
+{
+  const mark = $('mega'); let used = 0, held = false;
+  window.addEventListener('pointerdown', () => { held = true; }, true); for (const e of ['pointerup', 'pointercancel']) window.addEventListener(e, () => { held = false; }, true);
+  const clock = setInterval(() => {
+    if (document.hidden || !window.ready || !mark.getClientRects().length || ++used < 30 || held || mark.matches(':hover, :focus-visible')) return;
+    clearInterval(clock); mark.classList.add('gone');
+  }, 1000);
+}
+
 setWho(); applyFlags();
 // ?lab goes straight to the fMRI lab, without fetching the first head for nothing (?lab=prf, glm, tutorial, or a step from 1 to 4), and
 // ?tutorial=faces, view or own into one chapter of its tutorial
