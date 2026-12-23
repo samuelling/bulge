@@ -46,6 +46,12 @@ a { color: var(--hot); }
 .pump { display: flex; align-items: center; gap: 12px; max-width: 620px; width: 100%; margin: 0 auto; transition: opacity .2s; }
 #play { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--hot); color: #1a0a0d; display: grid; place-items: center; }
 .track { flex: 1; min-width: 0; position: relative; }
+/* no skull: the second slider pulls the hemispheres apart */
+.apart[hidden] { display: none; }
+.apart .halves { flex: none; width: 46px; padding: 0 12px; box-sizing: border-box; color: #e9dcc4; }
+#apart { height: 28px; --t: var(--a, 0); --hot: #e9dcc4; }
+#apart::-webkit-slider-thumb { width: 26px; height: 26px; margin-top: -9px; }
+#apart::-moz-range-thumb { width: 26px; height: 26px; }
 /* where the area-preserving part ends; the thumb is 30px wide, so its centre runs from 15px to 15px short */
 .tick { position: absolute; top: 9px; left: calc(15px + (100% - 30px) * var(--mark, 1)); width: 2px; height: 16px; margin-left: -1px; border-radius: 2px; background: var(--ink); opacity: .65; pointer-events: none; }
 .ends { position: relative; }

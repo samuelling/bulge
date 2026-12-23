@@ -56,7 +56,8 @@ export function quantiseStatic(pos, q) {
   return out;
 }
 
-// b: { meta (with stats / freeStats giving each keyframe's step), brainTri?, curv?, frames?, freeFrames?, skullPos?, skullTri?, deadZone?, quant? }
+// pair: the two hemispheres of the inflation with no skull, when freeFrames is about them and not about brainTri
+// b: { meta (with stats / freeStats giving each keyframe's step), brainTri?, curv?, frames?, freeFrames?, pair?, skullPos?, skullTri?, deadZone?, quant? }
 export async function packBundle(b) {
   const T = b.deadZone ?? 8, q = b.quant ?? 3, sections = [], counts = { codec: { q } };
   const steps = (st, K) => (st && st.length === K) ? st.map(x => x.iter) : Array.from({ length: K }, (_, k) => k);
@@ -69,6 +70,10 @@ export async function packBundle(b) {
   if (b.who) { sections.push(['who', u8(b.who)]); sections.push(['when', u8(b.when)]); }
   if (b.frames) { sections.push(['frames', encodeFrames(b.frames, steps(b.meta.stats, b.frames.length), T, q)]); counts.frames = b.frames.length; }
   if (b.freeFrames) { sections.push(['freeFrames', encodeFrames(b.freeFrames, steps(b.meta.freeStats, b.freeFrames.length), T, q)]); counts.freeFrames = b.freeFrames.length; }
+  if (b.pair) {
+    const { tri, curv, wall, nL, links } = b.pair, c8 = new Int8Array(curv.length); for (let i = 0; i < c8.length; i++) c8[i] = Math.round(127 * Math.max(-1, Math.min(1, curv[i])));
+    sections.push(['pairTri', shuffle(u8(deltaTri(tri)), 4)], ['pairCurv', u8(c8)], ['pairWall', u8(wall)]); counts.pair = { nL, links };
+  }
   if (b.skullPos) sections.push(['skullPos', shuffle(u8(b.skullPos), 2)]);
   if (b.skullTri) sections.push(['skullTri', shuffle(u8(deltaTri(b.skullTri)), 4)]);
   const header = { ...b.meta, ...counts, sections: sections.map(([name, d]) => ({ name, bytes: d.length })) };
@@ -93,6 +98,7 @@ export async function unpackBundle(arrayBuffer) {
   if (sec.freeFrames) out.freeFrames = decodeFrames(sec.freeFrames, meta.freeFrames, steps(meta.freeStats, meta.freeFrames), q);
   if (sec.curv) { const c8 = new Int8Array(sec.curv.buffer); out.curv = new Float32Array(c8.length); for (let i = 0; i < c8.length; i++) out.curv[i] = c8[i] / 127; }
   if (sec.who) { out.who = new Int8Array(sec.who.buffer); out.when = sec.when; }
+  if (sec.pairTri) { const c8 = new Int8Array(sec.pairCurv.buffer), curv = new Float32Array(c8.length); for (let i = 0; i < c8.length; i++) curv[i] = c8[i] / 127; out.pair = { ...meta.pair, curv, wall: sec.pairWall, tri: undeltaTri(new Int32Array(unshuffle(sec.pairTri, 4).buffer)) }; }
   if (sec.brainTri) out.brainTri = undeltaTri(new Int32Array(unshuffle(sec.brainTri, 4).buffer));
   if (sec.skullPos) out.skullPos = new Int16Array(unshuffle(sec.skullPos, 2).buffer);
   if (sec.skullTri) out.skullTri = undeltaTri(new Int32Array(unshuffle(sec.skullTri, 4).buffer));

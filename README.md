@@ -66,15 +66,31 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
    for the wall it covers, never for more than 1.1 times the inside of the braincase.
 7. **Overinflation** (same function). Past the mark the area goal climbs to about one and a half
    times the folded area. The free bulges take nearly all of it, rounding off as they swell.
-8. **Inflation with no skull** (`inflateFree`). Laplacian smoothing, rescaled about the
-   centroid after every step so the total area never changes.
+8. **Inflation with no skull** (`hemi.js`, `inflatePair`). Here the two hemispheres are separate, as anyone who
+   uses inflated brains expects. Again no atlas and no network:
+   - the sheet between them starts as the plane the head is most symmetric about, and bends to follow the dark
+     of the fissure;
+   - an arch is fitted to the callosum on that sheet, which gives the brain its own coordinate frame;
+   - cerebellum and brainstem come off along a minimum cut between tissue that is surely theirs and tissue that is
+     surely cerebrum, where cutting fluid is cheap and white matter dear;
+   - each side is grown into a sphere-topology surface of its own, solid where the two were joined, and veins
+     (grey voxels too far from any white matter to be cortex) are dropped;
+   - each is smoothed and rescaled about its own middle after every step so that its area never changes, and the
+     two are kept just clear of each other. Stubs of vessel that would come out as spikes are let down into the surface.
+
+   Set "Split the hemispheres" to 0 in the workshop for the whole brain in one piece.
 9. **Viewer** (`viewer.js`, `shaders.js`, `vessels.js`, three.js). Keyframes are interpolated on the slider. The light/dark
    pattern is the folded surface's curvature (gyri light, sulci dark). "Tissue" draws wet, living
    cortex under an operating lamp, with a shadow map and screen-space contact shadows, arteries
    and veins grown as shortest-path trees over the folded surface, bloodshot eyeballs on their
    optic nerves, a pulse, and blood round the exits. "Map" is the grey two-tone map on clean bone.
 
-10. **Jiggle** (`jiggle.js`). Turning the view turns the head in the room, and each bulge is filled
+10. **Pulling the hemispheres apart** (`cords.js`). The second slider parts them along the fissure and swings them open
+   toward whoever is looking. The callosum is drawn out between them: a hundred-odd fibres laid over its own outline on
+   the scan, each tied to one vertex on either medial wall, with the anterior, posterior and hippocampal commissures
+   below it. Every fibre is an elastic rope that thins, clumps with its neighbours, sags and twangs. The small
+   commissures are placed from the callosum's frame (and the brightest spot close by), not segmented.
+11. **Jiggle** (`jiggle.js`). Turning the view turns the head in the room, and each bulge is filled
     with tissue that has weight: a lattice of 11 to 16 mm cells (10 nodes a side) solved as a soft
     solid in the head's frame at 400 steps a second. Springs along edges and diagonals resist shear and stiffen with
     stretch, a pressure in every cell keeps its volume, internal friction kills short ripples, and
@@ -87,7 +103,7 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
     subject's own gyri. Display only; asleep a few seconds after the last turn; off when the
     system asks for reduced motion.
 
-11. **Webcam** (`face.js`, `jaw.js`). MediaPipe's face landmarker gives head pose, blink, gaze, brow
+12. **Webcam** (`face.js`, `jaw.js`). MediaPipe's face landmarker gives head pose, blink, gaze, brow
     and jaw readings at camera rate; a one-euro filter steadies them. The pose is mirrored and applied by
     moving the camera round the head, so the lamp, "down" and the tissue's inertia come out as if the head
     had moved, and the head's own acceleration shoves the tissue too. The first half second sets
@@ -104,9 +120,10 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
 
 ## What it is not
 
-- Not a FreeSurfer-grade surface. It is a threshold surface with a topology fix, both
-  hemispheres, cerebellum and brainstem in one piece, so the no-skull inflation is one blob
-  rather than two hemispheres.
+- Not a FreeSurfer-grade surface. It is a threshold surface with a topology fix, at the grey-matter/CSF boundary and
+  not at the white matter. In the skull, both hemispheres, cerebellum and brainstem are one piece. With no skull the
+  hemispheres are separate, but where they were joined (callosum, thalamus, top of the midbrain) the medial wall is a
+  cut along the midline, not a measured surface.
 - Area-preserving in total, not everywhere, and only up to the mark. Inside the skull the total
   area dips while the sulci close (there is nowhere for it to go until cortex has left) and is
   back near 100% at the mark. Locally it varies: on the demo the middle half of the cortex ends
@@ -114,7 +131,7 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
   It is also sheared where it funnelled through an exit, which is why the bulges look gathered.
   Past the mark the bulges are stretched on purpose.
 - Not a real skull. "Bone" is dark T1 signal, and the exits are carved, not found.
-- Not a real anything else. The torn skin, the muscle, the vessels, the folds under the taut skin, the eyeballs' looks,
+- Not a real anything else. The callosum's outline and position come from the scan; its fibres are drawn, not tracked. The torn skin, the muscle, the vessels, the folds under the taut skin, the eyeballs' looks,
   the optic nerves, the pulse and the blood are invented. Only the eyes' positions come from the scan.
 - Brain extraction is morphological and can fail on scans with poor contrast.
   Step 2 of the guided flow shows the outline, and the workshop has the dials.

@@ -13,7 +13,7 @@ window.viewer = viewer;
 const S = {
   source: 'demo',        // 'demo' | 'own' | 'file'
   name: DEMO.label, sub: '',
-  head: null, frames: [], stats: [], freeFrames: [], freeStats: [], meta: {},
+  head: null, frames: [], stats: [], pair: null, freeFrames: [], freeStats: [], meta: {},
   opts: {}, busy: false, workerHasVolume: false, playing: false, t: 0, skull: 'bone',
 };
 
@@ -28,9 +28,9 @@ function setT(t, fromSlider) {
   if (st) {
     $('rVol').textContent = fmtL(st.volume);
     $('rOut').textContent = st.free ? 'free' : (st.outside * 100).toFixed(st.outside < 0.1 ? 1 : 0) + '%';
-    $('rOutLabel').textContent = st.free ? 'no skull in the way' : 'of cortex outside the skull';
+    $('rOutLabel').textContent = st.free ? (S.pair ? 'cerebrum only, two halves' : 'no skull in the way') : 'of cortex outside the skull';
     $('rArea').textContent = Math.round(st.area / 100).toLocaleString() + ' cm²';
-    const a0 = S.meta && S.meta.area0;
+    const a0 = st.free && S.pair ? S.freeStats[0].area : S.meta && S.meta.area0;
     $('rAreaLabel').textContent = a0 ? 'surface area, ' + Math.round(100 * st.area / a0) + '% of folded' : 'surface area';
   }
 }
@@ -76,14 +76,14 @@ let freeLoading = null;
 async function setSkull(v) {
   S.skull = v;
   viewer.setSkullMode(v);
-  if (v !== 'off') { viewer.setSequence('skull'); setMark(); setT(S.t); return; }
+  if (v !== 'off') { viewer.setSequence('skull'); setMark(); setT(S.t); showApart(); return; }
   if (!viewer.has('free') && S.source === 'demo' && !S.busy) {
     if (!freeLoading) {
       freeLoading = (async () => {
         $('whoSub').textContent = 'fetching the no-skull inflation…';
         try {
           const b = await unpackBundle(await fetchWithProgress(P.get('free') || DEMO.free, () => {}));
-          if (S.source === 'demo' && !viewer.has('free')) b.freeFrames.forEach((f, k) => pushFrame(f, b.meta.freeStats[k], 'free'));
+          if (S.source === 'demo' && !viewer.has('free')) { takePair(b.pair); b.freeFrames.forEach((f, k) => pushFrame(f, b.meta.freeStats[k], 'free')); }
         } catch (e) { console.error(e); }
         setWho(); freeLoading = null;
       })();
@@ -91,9 +91,14 @@ async function setSkull(v) {
     await freeLoading;
   }
   if (S.skull === 'off' && viewer.has('free')) viewer.setSequence('free');
-  setMark(); setT(S.t);
+  setMark(); setT(S.t); showApart();
   window.freeReady = viewer.has('free');
 }
+// With no skull the two hemispheres are separate, and can be pulled apart as far as the callosum lets them.
+function takePair(pair) { S.pair = pair || null; if (pair) viewer.setPair(pair); }
+function showApart() { $('apartRow').hidden = !viewer.pair || !!viewer.puppet && cam.over; }
+function setApart(a, fromSlider) { viewer.setApart(a); document.documentElement.style.setProperty('--a', viewer.apart.toFixed(4)); if (!fromSlider) $('apart').value = Math.round(1000 * viewer.apart); }
+$('apart').addEventListener('input', (e) => setApart(e.target.value / 1000, true));
 // The demo again with its face torn off. Only for the demo: on your own scan it is a workshop dial.
 let facing = 'face';
 segmented('faceSeg', async (v) => {
@@ -117,8 +122,8 @@ function setBusy(b) { S.busy = b; if (b) setMark(); $('dock').classList.toggle('
 
 // ---------- showing a subject ----------
 function showSubject(head) {
-  S.head = head; S.frames = []; S.stats = []; S.freeFrames = []; S.freeStats = [];
-  viewer.setSubject(head);
+  S.head = head; S.frames = []; S.stats = []; S.pair = null; S.freeFrames = []; S.freeStats = [];
+  viewer.setSubject(head); showApart();
 }
 // mark where the area-preserving part of the run ends and the overinflation begins
 function setMark() {
@@ -135,12 +140,13 @@ async function loadBundleBuffer(buf, label, sub) {
   const b = await unpackBundle(buf);
   showSubject({ quant: b.meta.quant, centre: b.meta.centre, brainTri: b.brainTri, curv: b.curv, skullPos: b.skullPos, skullTri: b.skullTri, exitsAt: b.meta.exitsAt, who: b.who, when: b.when });
   b.frames.forEach((f, k) => pushFrame(f, b.meta.stats[k]));
+  takePair(b.pair);
   if (b.freeFrames) b.freeFrames.forEach((f, k) => pushFrame(f, b.meta.freeStats[k], 'free'));
   S.meta = b.meta;
   if (S.skull === 'off' && viewer.has('free')) viewer.setSequence('free');
   S.name = label || b.meta.label || 'Saved bulge'; S.sub = sub ?? (b.meta.credit || '');
   setWho(); aboutStats();
-  setT(0); viewer.grow(); setMark();
+  setT(0); viewer.grow(); setMark(); showApart();
 }
 
 async function fetchWithProgress(url, onP) {
@@ -178,6 +184,7 @@ function applyParams() {
   if (P.get('still')) viewer.throb = false;
   if (P.get('jiggle')) { viewer.jiggle.strength = Math.max(0, Math.min(2.5, +P.get('jiggle') || 0)); viewer.jiggle.on = viewer.jiggle.strength > 0; }
   if (P.get('t')) setT(+P.get('t'));
+  if (P.get('apart')) setApart(+P.get('apart'));
   if (P.get('tear')) { viewer.tear = +P.get('tear'); $('tear').value = 100 * viewer.tear; }
   if (P.get('over')) $('camSeg').querySelector('[data-v=over]').click();
   if (P.get('cam')) startCam();
@@ -187,7 +194,7 @@ function applyParams() {
 // ---------- your face drives the skull ----------
 const cam = new FaceRig($('camVid'), $('cam'), (msg, f) => { $('camMsg').textContent = msg || ''; $('camBarBox').hidden = f === undefined || f >= 1; if (f !== undefined) $('camBar').style.width = (f * 100).toFixed(0) + '%'; });
 window.cam = cam; let camWanted = false;
-function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; $('camTear').hidden = !cam.over; }
+function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; $('camTear').hidden = !cam.over; showApart(); }
 // how much skin is gone follows the inflation until this is touched
 $('tear').addEventListener('input', (e) => { viewer.tear = e.target.value / 100; });
 async function startCam() {
@@ -241,6 +248,8 @@ function onWorker(e) {
     S.name = S.pendingName; S.sub = S.pendingSource === 'demo' ? 'recomputed in this tab from the demo T1' : 'your scan · processed on this device'; setWho();
     liveStarted = true;
     $('s3title').textContent = 'Inflating';
+  } else if (m.type === 'pair') {
+    takePair(m.pair);
   } else if (m.type === 'frame') {
     pushFrame(m.frame, m.stat, m.seq);
     const maxF = (S.opts.maxFrames || DEFAULTS.maxFrames) + DEFAULTS.overFrames, maxFree = (S.opts.freeFrames || DEFAULTS.freeFrames);
@@ -260,7 +269,7 @@ function onWorker(e) {
     $('flow').hidden = true;
     S.source = S.pendingSource || 'own'; facing = 'face'; showFace();
     if (S.skull === 'off') viewer.setSequence('free');
-    setT(0); viewer.grow(); setMark(); startPlay();
+    setT(0); viewer.grow(); setMark(); showApart(); startPlay();
     window.done = true;
   } else if (m.type === 'error') {
     flowError(m.message);
@@ -353,6 +362,7 @@ const DIALS = [
   ['iron', 'Stiffness', 'How hard pleats are ironed out of the free bulges.', 0, 6, 1],
   ['sag', 'Sag', 'mm per step a free bulge sinks under its own weight.', 0, 0.15, 0.005],
   ['margin', 'Bone clearance', 'mm kept between cortex and bone.', 0.5, 1.6, 0.1],
+  ['split', 'Split the hemispheres', '1 takes off cerebellum and brainstem and inflates each hemisphere on its own in the “No skull” view. 0 leaves the brain in one piece.', 0, 1, 1],
   ['freeSteps', 'No-skull smoothing', 'Steps of free inflation for the “No skull” view.', 100, 1500, 50],
 ];
 const SEG_KEYS = ['erodeMm', 'csfShellMm', 'boneCloseMm', 'skinMm', 'sealVault', 'hullCloseMm', 'neckCutMm', 'exits', 'orbitMm', 'noseMm', 'magnumMm', 'earMm', 'deface', 'evenShading', 'boneStrict', 'boneEdgeMm', 'faceCloseMm', 'plateMm', 'vaultCloseMm', 'vaultSmoothMm'];
@@ -416,7 +426,7 @@ $('saveBulge').addEventListener('click', async () => {
   try {
     if (S.skull !== 'off' && S.source === 'demo' && !viewer.has('free')) { const keep = S.skull; await setSkull('off'); await setSkull(keep); }
     const meta = { label: S.name, credit: S.source === 'demo' ? DEMO.credit : '', quant: S.head.quant, centre: S.head.centre, stats: S.stats, freeStats: S.freeStats, area0: S.meta.area0, euler: S.meta.euler, brainMl: S.meta.brainMl, cavityMl: S.meta.cavityMl, exits: S.meta.exits, exitsAt: S.head.exitsAt, opts: S.meta.opts };
-    const bytes = await packBundle({ meta, brainTri: S.head.brainTri, curv: S.head.curv, who: S.head.who, when: S.head.when, frames: S.frames, freeFrames: S.freeFrames.length ? S.freeFrames : undefined, skullPos: S.head.skullPos, skullTri: S.head.skullTri });
+    const bytes = await packBundle({ meta, brainTri: S.head.brainTri, curv: S.head.curv, who: S.head.who, when: S.head.when, frames: S.frames, freeFrames: S.freeFrames.length ? S.freeFrames : undefined, pair: S.pair || undefined, skullPos: S.head.skullPos, skullTri: S.head.skullTri });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
     a.download = (S.name.replace(/[^\w.-]+/g, '_') || 'brain') + '.bulge';

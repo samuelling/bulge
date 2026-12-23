@@ -21,7 +21,8 @@ const SHEAR = 560, BULK = 1150, GRAVITY = 2300;      // wave speeds in the tissu
 
 export const JIGGLE_GLSL = `
 precision highp sampler3D;
-uniform sampler3D tField; uniform vec4 uGrid[${SLOTS}]; uniform float uJOn;
+uniform sampler3D tField; uniform vec4 uGrid[${SLOTS}]; uniform float uJOn; uniform mat4 uHemi[2];
+attribute float side;                // 0: nothing special, 1: on the left hemisphere, 2: on the right (they can be pulled apart)
 attribute vec2 jig;                  // which bulge (0: none, else slot + 1), and how much room there is before bone
 float jArea = 1.0;                   // how much the skin is stretched (above 1) or crowded (below) here
 vec3 jTap(vec3 c, float z0) { c = clamp(c, 0.0, ${N - 1}.0) + 0.5; return texture(tField, vec3(c.xy / ${N}.0, (c.z + z0) / ${N * SLOTS}.0)).xyz; }
@@ -33,7 +34,7 @@ vec3 jField(vec3 p, int i) {
   return c.z * (c.y * (c.x * jTap(t, z) + a.x * jTap(vec3(s.x, t.yz), z)) + a.y * (c.x * jTap(vec3(t.x, s.y, t.z), z) + a.x * jTap(vec3(s.xy, t.z), z)))
        + a.z * (c.y * (c.x * jTap(vec3(t.xy, s.z), z) + a.x * jTap(vec3(s.x, t.y, s.z), z)) + a.y * (c.x * jTap(vec3(t.x, s.yz), z) + a.x * jTap(s, z)));
 }
-vec3 jiggle(vec3 p, inout vec3 n) {
+vec3 wobble(vec3 p, inout vec3 n) {
   if (uJOn < 0.5 || jig.x < 0.5) return p;
   int i = int(jig.x + 0.5) - 1;
   vec3 D = jField(p, i); float L = length(D), m = max(jig.y, 0.01), k = L > 1e-4 ? m * tanh(L / m) / L : 1.0, e = 0.45 * uGrid[i].w;
@@ -41,6 +42,11 @@ vec3 jiggle(vec3 p, inout vec3 n) {
   vec3 a = t1 * e + k * (jField(p + t1 * e, i) - D), b = t2 * e + k * (jField(p + t2 * e, i) - D), c = cross(a, b); float l = length(c);
   jArea = l / (e * e); if (l > 1e-6) n = c / l;
   return p + k * D;
+}
+vec3 jiggle(vec3 p, inout vec3 n) {
+  p = wobble(p, n); if (side < 0.5) return p;
+  if (side < 1.5) { n = mat3(uHemi[0]) * n; return (uHemi[0] * vec4(p, 1.0)).xyz; }
+  n = mat3(uHemi[1]) * n; return (uHemi[1] * vec4(p, 1.0)).xyz;
 }`;
 
 // the thirteen ways a node can have a neighbour, counted once each, and the eight corners of a cell
@@ -71,14 +77,15 @@ export class Jiggle {
     this.strength = 1; this.on = true;
     this.tex = new THREE.Data3DTexture(new Uint16Array(4 * N3 * SLOTS), N, N, N * SLOTS);
     this.tex.format = THREE.RGBAFormat; this.tex.type = THREE.HalfFloatType; this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter; this.tex.needsUpdate = true;
-    this.u = { tField: { value: this.tex }, uGrid: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(0, 0, 0, 1)) }, uJOn: { value: 0 } };
+    this.u = { tField: { value: this.tex }, uGrid: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(0, 0, 0, 1)) }, uJOn: { value: 0 }, uHemi: { value: [new THREE.Matrix4(), new THREE.Matrix4()] } };
+    this.body = [0, 1].map(() => ({ q: new THREE.Quaternion(), t: new THREE.Vector3(), w: new THREE.Vector3(), v: new THREE.Vector3() })); this.apart = 0; this.parted = false;
     const T = N3 * SLOTS;
     this.D = new Float32Array(3 * T); this.W = new Float32Array(3 * T); this.F = new Float32Array(3 * T);      // displacement, velocity, force; all in the head's frame
     this.X = new Float32Array(3 * T); this.M = new Float32Array(T); this.state = new Uint8Array(T);              // rest place, mass, 0 empty / 1 held / 2 free
     this.bone = new Float32Array(4 * T);                                                                        // way to the nearest bone: direction away from it, distance
     this.het = new Float32Array(T); this.R = new THREE.Quaternion(); this.om = new THREE.Vector3(); this.b = []; this.reset();
   }
-  reset() { this.b = []; this.ready = null; this.D.fill(0); this.W.fill(0); this.om.set(0, 0, 0); this.fresh = true; this.active = false; this.built = null; this.dueShape = null; this.u.uJOn.value = 0; }
+  reset() { this.b = []; this.ready = null; this.D.fill(0); this.W.fill(0); this.om.set(0, 0, 0); this.fresh = true; this.active = false; this.built = null; this.dueShape = null; this.u.uJOn.value = 0; for (const b of this.body || []) { b.w.set(0, 0, 0); b.v.set(0, 0, 0); } }
 
   // the skull as a distance map
   setSkull(p) {
@@ -97,11 +104,12 @@ export class Jiggle {
 
   // Lay out one lattice per bulge, big enough for it at its fullest. `ends`: vertex positions to be covered.
   // who null: no skull, the brain is a single lump held by its middle.
-  prepare(ends, tri, who, when, exits) {
+  // part: with no skull, which hemisphere each vertex belongs to (1 or 2); each is then a lump of its own.
+  prepare(ends, tri, who, when, exits, part) {
     if (who) [who, when] = adopt(tri, who, when);
-    this.reset(); this.tri = tri; this.who = who; this.when = when; const free = this.free = !who, E = free ? 1 : Math.min(SLOTS, exits.length);
+    this.reset(); this.tri = tri; this.who = who; this.when = when; const free = this.free = !who, E = free ? (part ? 2 : 1) : Math.min(SLOTS, exits.length); this.part = free ? part || null : null;
     const box = Array.from({ length: E }, () => ({ lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], n: 0 }));
-    for (const p of ends) for (let i = 0, n = p.length / 3; i < n; i++) { const e = free ? 0 : who[i]; if (e < 0 || e >= E) continue; const b = box[e]; b.n++; for (let k = 0; k < 3; k++) { const v = p[3 * i + k]; if (v < b.lo[k]) b.lo[k] = v; if (v > b.hi[k]) b.hi[k] = v; } }
+    for (const p of ends) for (let i = 0, n = p.length / 3; i < n; i++) { const e = free ? (part ? part[i] - 1 : 0) : who[i]; if (e < 0 || e >= E) continue; const b = box[e]; b.n++; for (let k = 0; k < 3; k++) { const v = p[3 * i + k]; if (v < b.lo[k]) b.lo[k] = v; if (v > b.hi[k]) b.hi[k] = v; } }
     this.b = box.map((b, e) => {
       if (b.n < 40) return null;
       const c = b.lo.map((v, k) => (v + b.hi[k]) / 2), L = Math.max(11, Math.max(...b.lo.map((v, k) => b.hi[k] - v)) / (N - 3)), o = c.map(v => v - L * (N - 1) / 2), G = free ? c : exits[e].gate;
@@ -128,7 +136,7 @@ export class Jiggle {
   shape(pos, f, out) {
     const n = pos.length / 3, who = this.who, when = this.when;
     for (let i = 0; i < n; i++) {
-      const e = this.free ? 0 : who[i];
+      const e = this.free ? (this.part ? this.part[i] - 1 : 0) : who[i];
       if (e < 0 || !this.b[e] || (!this.free && when[i] > f)) { out[2 * i] = 0; continue; }
       out[2 * i] = e + 1; out[2 * i + 1] = this.free ? 1e3 : Math.min(this.leash[i], this.room(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]));
     }
@@ -195,7 +203,8 @@ export class Jiggle {
     if (this.dueShape && (!this.built || performance.now() - this.built > 90)) this._build();
     if (!this.nodes || !this.nodes.length) { this.u.uJOn.value = 0; this.R.copy(view); this.fresh = false; this.active = false; return false; }
     if (this.fresh) { this.R.copy(view); this.om.set(0, 0, 0); this.D.fill(0); this.W.fill(0); this.fresh = false; this.wake = true; this.settle = true; }
-    const still = this.R.angleTo(view) < 1e-4 && !(shove && shove.lengthSq() > 4);
+    const parted = this.part && this.parted; this.parted = false;
+    const still = this.R.angleTo(view) < 1e-4 && !(shove && shove.lengthSq() > 4) && !parted;
     if (still && !this.active && !this.wake) return false;
     this.wake = false; this.u.uJOn.value = 1; dt = Math.min(dt, 0.066);
     // the head turns to where the view is, but no faster than a neck could take
@@ -203,10 +212,21 @@ export class Jiggle {
     this.R.copy(Q1); const toHead = Q1.clone().invert();
     // spin in the head's own axes, eased a little because fingers and mice stutter
     const om = new THREE.Vector3(dq.x, dq.y, dq.z).multiplyScalar(2 * (this.free ? 0.45 : HEFT) / dt).applyQuaternion(toHead).lerp(this.om, still ? 0.4 : 0.35), g = new THREE.Vector3(0, -1, 0).applyQuaternion(toHead); g.z += 1; g.multiplyScalar(this.free ? 0 : GRAVITY);
-    const { D, W, X, M, F, nodes, sI, sJ, sD, sK, sL, sB, cI, cP, cL, cJ, bone } = this, ox = om.x, oy = om.y, oz = om.z, ax = this.om.x - ox, ay = this.om.y - oy, az = this.om.z - oz;
+    const { D, W, X, M, F, nodes, sI, sJ, sD, sK, sL, sB, cI, cP, cL, cJ, bone } = this, dom = this.dom = this.om.clone().sub(om).negate();
     // a change of spin, or of speed, leaves the tissue behind
     const sv = shove ? shove.clone().clampLength(0, 260).applyQuaternion(toHead) : new THREE.Vector3();
-    for (let a = 0; a < nodes.length; a++) { const i = 3 * nodes[a], x = X[i] + D[i], y = X[i + 1] + D[i + 1], z = X[i + 2] + D[i + 2]; W[i] += ay * z - az * y - sv.x; W[i + 1] += az * x - ax * z - sv.y; W[i + 2] += ax * y - ay * x - sv.z; }
+    // what each lattice feels, in its own axes. A hemisphere that has been swung aside is turned against the head and sits elsewhere in it
+    const feel = this.b.map((b, e) => {
+      const f = { o: om.clone(), d: dom.clone(), s: sv.clone(), g: g.clone(), x: 0, y: 0, z: 0, e: new THREE.Vector3() }; if (!this.part || e > 1) return f;
+      const B = this.body[e], inv = B.q.clone().invert(), at = B.t.clone().applyQuaternion(inv); f.x = at.x; f.y = at.y; f.z = at.z; for (const v of [f.o, f.d, f.s, f.g]) v.applyQuaternion(inv);
+      // and it is left behind by its own swinging
+      const w = new THREE.Vector3(), v = new THREE.Vector3(); if (parted && B.q0) { const r = B.q.clone().multiply(B.q0.clone().invert()); if (r.w < 0) r.set(-r.x, -r.y, -r.z, -r.w); w.set(r.x, r.y, r.z).multiplyScalar(2 / dt); v.copy(B.t).sub(B.t0).divideScalar(dt); }
+      w.lerp(B.w, 0.4); v.lerp(B.v, 0.4); f.e.copy(w).sub(B.w).clampLength(0, 5).applyQuaternion(inv); f.s.add(v.clone().sub(B.v).clampLength(0, 220).applyQuaternion(inv)); B.w.copy(w); B.v.copy(v); B.q0 = B.q.clone(); B.t0 = B.t.clone(); return f;
+    });
+    for (let a = 0; a < nodes.length; a++) {
+      const i = 3 * nodes[a], f = feel[(nodes[a] / N3) | 0], u = X[i] + D[i], v = X[i + 1] + D[i + 1], w = X[i + 2] + D[i + 2], x = u + f.x, y = v + f.y, z = w + f.z, d = f.d, e = f.e;
+      W[i] -= d.y * z - d.z * y + e.y * w - e.z * v + f.s.x; W[i + 1] -= d.z * x - d.x * z + e.z * u - e.x * w + f.s.y; W[i + 2] -= d.x * y - d.y * x + e.x * v - e.y * u + f.s.z;
+    }
     this.om.copy(om);
     let steps = Math.max(1, Math.round(dt / H)); if (this.settle) { steps = 0; this.settle = false; }
     this.calm = still ? (this.calm || 0) + dt : 0;                         // left alone, it thickens, and so comes to rest
@@ -228,15 +248,15 @@ export class Jiggle {
         const J = a0 * m00 + a1 * m01 + a2 * m02, P = -kp * cP[a] * t * Math.max(-0.6, Math.min(0.6, J - 1 + 0.003 * (J - cJ[a]) / h)); cJ[a] = J;
         for (let c = 0; c < 8; c++) { const i = 3 * (q + CORNER[c][3]), u = c & 1 ? P : -P, v = c & 2 ? P : -P, w = c & 4 ? P : -P; F[i] += u * m00 + v * m01 + w * m02; F[i + 1] += u * m10 + v * m11 + w * m12; F[i + 2] += u * m20 + v * m21 + w * m22; }
       }
-      for (const p of this.pairs) {
+      if (!(this.part && this.apart > 0.01)) for (const p of this.pairs) {
         const i = 3 * p[0], j = 3 * p[1], gap = (D[i] - D[j]) * p[2] + (D[i + 1] - D[j + 1]) * p[3] + (D[i + 2] - D[j + 2]) * p[4], m = Math.min(M[p[0]], M[p[1]]), f = -p[5] * m * (gap < 0 ? gap : 0.12 * gap), c = -7 * m;
         const x = f * p[2] + c * (W[i] - W[j]), y = f * p[3] + c * (W[i + 1] - W[j + 1]), z = f * p[4] + c * (W[i + 2] - W[j + 2]); F[i] += x; F[i + 1] += y; F[i + 2] += z; F[j] -= x; F[j + 1] -= y; F[j + 2] -= z;
       }
       most = 0;
       for (let a = 0; a < nodes.length; a++) {
-        const q = nodes[a], i = 3 * q, k = h / M[q], x = X[i] + D[i], y = X[i + 1] + D[i + 1], z = X[i + 2] + D[i + 2]; let u = W[i], v = W[i + 1], w = W[i + 2];
+        const q = nodes[a], i = 3 * q, k = h / M[q], ff = feel[(q / N3) | 0], ox = ff.o.x, oy = ff.o.y, oz = ff.o.z, x = X[i] + D[i] + ff.x, y = X[i + 1] + D[i + 1] + ff.y, z = X[i + 2] + D[i + 2] + ff.z; let u = W[i], v = W[i + 1], w = W[i + 2];
         const od = ox * x + oy * y + oz * z, oo = ox * ox + oy * oy + oz * oz;
-        const fx = g.x + oo * x - od * ox - 2 * (oy * w - oz * v), fy = g.y + oo * y - od * oy - 2 * (oz * u - ox * w), fz = g.z + oo * z - od * oz - 2 * (ox * v - oy * u);
+        const fx = ff.g.x + oo * x - od * ox - 2 * (oy * w - oz * v), fy = ff.g.y + oo * y - od * oy - 2 * (oz * u - ox * w), fz = ff.g.z + oo * z - od * oz - 2 * (ox * v - oy * u);
         u += F[i] * k + h * fx; v += F[i + 1] * k + h * fy; w += F[i + 2] * k + h * fz;
         // bone: it stops dead against it, keeps a third of its slide, and is pushed out if it got in
         const B = 4 * q, nx = bone[B], ny = bone[B + 1], nz = bone[B + 2], pen = -(D[i] * nx + D[i + 1] * ny + D[i + 2] * nz) - Math.max(0, 0.85 * bone[B + 3] - 3);

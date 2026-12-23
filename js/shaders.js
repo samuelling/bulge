@@ -72,11 +72,11 @@ varying vec3 vN; varying vec3 vP; varying vec3 vW;
 `;
 
 export const BRAIN_VS = VS_HEAD + JIGGLE_GLSL + `
-attribute float curv; attribute float thin; attribute vec3 rest;
+attribute float curv; attribute float thin; attribute vec3 rest; attribute float wall; varying float vWall;
 uniform float uPulse;
 varying float vS; varying float vC; varying float vT; varying vec3 vR; varying float vSlot; uniform float uBack; uniform float uHide;
 void main() {
-  vC = curv; vT = thin; vR = rest; vSlot = jig.x;
+  vC = curv; vT = thin; vR = rest; vSlot = jig.x; vWall = wall;
   vec3 n = normal, p = jiggle(position + normal * uPulse * thin, n); vS = jArea;
   vW = p; vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vP = mv.xyz; vN = normalMatrix * n;
@@ -85,7 +85,7 @@ void main() {
 
 export const BRAIN_FS = COMMON + `
 uniform vec3 uGyr; uniform vec3 uSulc; uniform float uEdge;
-varying float vS; varying float vC; varying float vT; varying vec3 vR; varying float vSlot;
+varying float vS; varying float vC; varying float vT; varying vec3 vR; varying float vSlot; varying float vWall;
 // The brain packed inside a bulge, pressing out through the skin: 0 along the furrows between folds, rising to
 // 1 on their backs. (foldAt in viewer.js is the same thing, and moves the surface itself.)
 float fold(vec3 m) { vec3 q = m * 2.5 + 0.13 * vec3(n3(m * 1.4), n3(m * 1.4 + 0.37), n3(m * 1.4 + 0.71)); return smoothstep(0.0, 0.13, abs(n3(q) - 0.5)); }
@@ -102,6 +102,7 @@ void main() {
   if (uGore < 0.5) {
     // the clean two-tone map
     vec3 base = mix(uSulc, uGyr, mix(g, 0.5 + 0.5 * g, thin * 0.9));
+    base = mix(base, vec3(0.62, 0.57, 0.50), smoothstep(0.25, 0.75, vWall)); base = mix(base, vec3(0.90, 0.86, 0.78), smoothstep(1.3, 1.7, vWall));
     float ndl = dot(N, uKey), k = max(ndl, 0.0) * mix(0.55, 1.0, shadow(ndl));
     vec3 c = base * (0.30 + 0.85 * k + 0.18 * (0.5 + 0.5 * N.y)) * mix(0.45, 1.0, occ);
     c += pow(max(dot(N, normalize(uKey + V)), 0.0), 60.0) * 0.12;
@@ -122,10 +123,13 @@ void main() {
   taut = mix(taut * mix(1.0, 0.42, furrow), taut * 0.55 + vec3(0.30, 0.150, 0.115), back01 * mix(0.62, 0.85, pull));
   taut = mix(taut, vec3(0.62, 0.37, 0.29), pull * 0.45 * back01); taut *= mix(1.0, 0.62, crowd);
   vec3 base = mix(folded, taut, st);
+  // where the two hemispheres were joined: the cut face of the thalamus, and the white of the callosum
+  float cutf = smoothstep(0.25, 0.75, vWall), cc = smoothstep(1.3, 1.7, vWall);
+  if (cutf > 0.0) { float grain = fbm(m * vec3(5.0, 11.0, 11.0) + 0.4); base = mix(base, mix(vec3(0.46, 0.21, 0.165), vec3(0.62, 0.36, 0.28), smoothstep(0.3, 0.7, grain)), cutf); base = mix(base, mix(vec3(0.70, 0.52, 0.41), vec3(0.86, 0.74, 0.60), smoothstep(0.35, 0.65, grain)), cc); st *= 1.0 - cutf; }
   // capillaries, in the cortex's own coordinates so they spread as it stretches
   float dens = smoothstep(0.30, 0.62, n3(m * 1.7 + 0.5));
   float cap = web(m * 2.6, 0.010) * 0.75 + (web(m * 5.6 + 0.4, 0.013) * 0.6 + web(m * 11.0 + 0.8, 0.020) * 0.42) * dens;
-  base = mix(base, vec3(0.20, 0.006, 0.014), clamp(cap, 0.0, 1.0) * mix(0.20, 0.62, st));
+  base = mix(base, vec3(0.20, 0.006, 0.014), clamp(cap, 0.0, 1.0) * mix(0.20, 0.62, st) * (1.0 - 0.7 * cc));
   // small wet unevenness
   float e = 0.004; vec3 dn = vec3(n3(m * 6.0 + vec3(e, 0.0, 0.0)), n3(m * 6.0 + vec3(0.0, e, 0.0)), n3(m * 6.0 + vec3(0.0, 0.0, e))) - n3(m * 6.0);
   float wr = crowd > 0.01 ? abs(n3(m * vec3(9.0, 9.0, 4.0) + 0.05 * n3(m * 8.0)) - 0.5) * 2.0 : 0.0;
@@ -306,4 +310,27 @@ void main() {
   float z = lin(texture2D(tDepth, vUv).r), s = 0.0, w = 0.0;
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 u = vUv + vec2(float(x), float(y)) * uPx; float k = exp(-abs(lin(texture2D(tDepth, u).r) - z) * 0.35); s += k * texture2D(tAOraw, u).r; w += k; }
   gl_FragColor = vec4(vec3(s / max(w, 1e-4)), 1.0);
+}`;
+
+// callosum and commissures: white matter, pearly and streaked along its length, seen against the light where it is drawn thin
+export const CORD_VS = VS_HEAD + `
+attribute float kind; attribute vec3 along; varying float vK; varying vec3 vA;
+void main() { vK = kind; vA = along; vW = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vP = mv.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * mv; }`;
+export const CORD_FS = COMMON + `
+varying float vK; varying vec3 vA; uniform float uPull;
+void main() {
+  if (uOver > 0.5 && hole() < 0.0) discard;
+  vec3 N = normalize(vN), V = normalize(-vP); if (dot(N, V) < 0.0) N = -N;
+  float occ = ao(), ndl = dot(N, uKey), sh = shadow(ndl), mid = 4.0 * vA.x * (1.0 - vA.x), ndv = max(dot(N, V), 0.0);
+  if (uGore < 0.5) { vec3 b = vec3(0.90, 0.86, 0.78) * (0.90 + 0.18 * vA.z), c = b * (0.30 + 0.85 * max(ndl, 0.0) * mix(0.55, 1.0, sh) + 0.18 * (0.5 + 0.5 * N.y)) * mix(0.45, 1.0, occ); gl_FragColor = vec4(finish(c * uTone), 1.0); return; }
+  float streak = n3(vec3(vA.x * 0.35 + vA.z * 3.1, vA.y * 0.55 + vA.z, vA.z * 7.3)), blood = smoothstep(0.55, 0.75, n3(vec3(vA.x * 0.5 + vA.z, vA.z * 5.0, 0.3)));
+  vec3 base = mix(vec3(0.66, 0.44, 0.37), vec3(0.88, 0.78, 0.70), smoothstep(0.28, 0.66, streak)) * (0.80 + 0.32 * vA.z);
+  base = mix(base, vec3(0.36, 0.035, 0.035), blood * mix(0.62, 0.30, mid)); base = mix(base, vec3(0.60, 0.27, 0.23), (1.0 - smoothstep(0.0, 0.45, mid)) * 0.55);
+  vec3 wrap = vec3(0.42, 0.26, 0.20), dif = clamp((vec3(ndl) + wrap) / (1.0 + wrap), 0.0, 1.0) * mix(vec3(0.24, 0.12, 0.10), vec3(1.0), sh);
+  vec3 lit = base * (dif * vec3(1.42, 1.32, 1.20) + max(dot(N, normalize(STRIP)), 0.0) * vec3(0.34, 0.42, 0.56) + mix(vec3(0.05, 0.034, 0.03), vec3(0.13, 0.125, 0.13), 0.5 + 0.5 * N.y));
+  // light through a strand drawn thin
+  lit += vec3(0.55, 0.20, 0.11) * smoothstep(20.0, 110.0, uPull) * mid * (0.10 + 0.35 * pow(1.0 - ndv, 1.6)) * mix(0.5, 1.0, sh);
+  lit *= mix(vec3(0.28, 0.12, 0.10), vec3(1.0), occ);
+  float F = 0.045 + 0.6 * pow(1.0 - ndv, 5.0); lit += room(reflect(-V, N), 0.10 + 0.12 * streak) * F * 0.95 * occ * mix(0.35, 1.0, sh);
+  gl_FragColor = vec4(finish(lit * uTone), 1.0);
 }`;

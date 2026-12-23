@@ -548,7 +548,7 @@ export function inflateFree(mesh, q, userOpts = {}, onFrame = () => {}) {
   const record = (it) => {
     const av = areaVolume(pos, tri);
     const st = { iter: it, area: av.area, volume: av.volume, outside: 0 };
-    const f = quantise(pos, q);
+    const f = q.keep ? null : quantise(pos, q); if (q.keep) q.keep.push(pos.slice());
     frames.push(f); stats.push(st);
     onFrame(f, st, frames.length - 1);
   };
@@ -575,5 +575,60 @@ export function inflateFree(mesh, q, userOpts = {}, onFrame = () => {}) {
     }
     while (k < K && it === frameAt(k)) { record(it); k++; }
   }
+  if (q.keep) flattenHorns(q.keep, mesh, stats);
   return { frames, stats, area0: av0.area, volume0: av0.volume };
+}
+
+// The same for two hemispheres, each about its own middle. As they round out they are moved apart, just far
+// enough that their inner faces never pass through each other. Vertices of the left come first in every frame.
+export function inflatePair(sides, q, userOpts = {}, onFrame = () => {}) {
+  const runs = sides.map(m => { const pos = []; const r = inflateFree(m, { ...q, keep: pos }, userOpts); return { ...r, pos }; });
+  const K = runs[0].frames.length, nL = sides[0].pos.length, n = nL + sides[1].pos.length, frames = [], stats = [];
+  for (let k = 0; k < K; k++) {
+    const A = runs[0].pos[k], B = runs[1].pos[k], apart = k ? overlap(A, B) + 0.6 * Math.min(1, k / 4) : 0;
+    for (let i = 0; i < A.length; i += 3) A[i] -= apart / 2; for (let i = 0; i < B.length; i += 3) B[i] += apart / 2;
+    const f = new Int16Array(n); f.set(quantise(A, q), 0); f.set(quantise(B, q), nL);
+    const a = runs[0].stats[k], b = runs[1].stats[k], st = { iter: a.iter, area: a.area + b.area, volume: a.volume + b.volume, outside: 0 };
+    frames.push(f); stats.push(st); onFrame(f, st, k);
+  }
+  return { frames, stats, area0: runs[0].area0 + runs[1].area0, volume0: runs[0].volume0 + runs[1].volume0 };
+}
+// how far the right edge of A reaches past the left edge of B, seen from the side, mm
+function overlap(A, B) {
+  const c = 2.5, W = 160, a = new Float32Array(W * W).fill(-1e9), b = new Float32Array(W * W).fill(1e9);
+  const cell = (p, i) => { const y = Math.round(p[i + 1] / c) + 20, z = Math.round(p[i + 2] / c) + 20; return y < 1 || z < 1 || y > W - 2 || z > W - 2 ? -1 : y + W * z; };
+  for (let i = 0; i < A.length; i += 3) { const k = cell(A, i); if (k >= 0 && A[i] > a[k]) a[k] = A[i]; }
+  for (let i = 0; i < B.length; i += 3) { const k = cell(B, i); if (k >= 0 && B[i] < b[k]) b[k] = B[i]; }
+  let o = -1e9; for (let k = 0; k < a.length; k++) if (a[k] > -1e8 && b[k] < 1e8 && a[k] - b[k] > o) o = a[k] - b[k];
+  return Math.max(0, o);
+}
+
+// A stub of vein or nerve left on the surface comes out of the smoothing as a spike. Whatever still stands off the
+// inflated surface by much more than the surface itself curves is let down into it, a little more in every frame.
+function flattenHorns(pos, mesh, stats) {
+  const { tri, adj } = mesh, { start, nbr } = adj, last = pos[pos.length - 1], nV = last.length / 3, K = pos.length;
+  const relax = (p, list) => { const t = p.slice(); for (let it = 0; it < 200; it++) for (const i of list) { let x = 0, y = 0, z = 0; for (let k = start[i]; k < start[i + 1]; k++) { const j = 3 * nbr[k]; x += t[j]; y += t[j + 1]; z += t[j + 2]; } const d = 1 / (start[i + 1] - start[i] || 1), o = 3 * i, f = it > 190 ? 1 : 1.85; t[o] += f * (x * d - t[o]); t[o + 1] += f * (y * d - t[o + 1]); t[o + 2] += f * (z * d - t[o + 2]); } return t; };
+  // Sharp: the surface within a centimetre has its middle well to one side of the point. On a ball of radius r that
+  // is 25/r of the way, so 0.33 is a tip tighter than 8 mm; the poles of an inflated brain are twice as blunt.
+  const on = new Uint8Array(nV), R = 10, c = 2.5, lo = [1e9, 1e9, 1e9], cells = new Map(); let m = 0;
+  for (let i = 0; i < 3 * nV; i++) if (last[i] < lo[i % 3]) lo[i % 3] = last[i];
+  const key = (x, y, z) => x + 256 * (y + 256 * z), at = (v, k) => Math.floor((v - lo[k]) / c) + 5;
+  for (let t = 0; t < tri.length; t += 3) {
+    const A = 3 * tri[t], B = 3 * tri[t + 1], C = 3 * tri[t + 2], u = [0, 1, 2].map(k => last[B + k] - last[A + k]), v = [0, 1, 2].map(k => last[C + k] - last[A + k]), w = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
+    const p = [0, 1, 2].map(k => (last[A + k] + last[B + k] + last[C + k]) / 3), q = key(at(p[0], 0), at(p[1], 1), at(p[2], 2)); let e = cells.get(q); if (!e) cells.set(q, e = [0, 0, 0, 0]); for (let k = 0; k < 3; k++) e[k] += w * p[k]; e[3] += w;
+  }
+  for (const e of cells.values()) for (let k = 0; k < 3; k++) e[k] /= e[3] || 1;
+  for (let i = 0; i < nV; i++) {
+    const x = last[3 * i], y = last[3 * i + 1], z = last[3 * i + 2], X = at(x, 0), Y = at(y, 1), Z = at(z, 2); let sx = 0, sy = 0, sz = 0, w = 0;
+    for (let e = -4; e <= 4; e++) for (let f = -4; f <= 4; f++) for (let g = -4; g <= 4; g++) { const o = cells.get(key(X + g, Y + f, Z + e)); if (!o) continue; const a = o[0] - x, b = o[1] - y, d = o[2] - z; if (a * a + b * b + d * d > R * R) continue; sx += a * o[3]; sy += b * o[3]; sz += d * o[3]; w += o[3]; }
+    if (w > 0 && Math.hypot(sx, sy, sz) / w > 0.33 * R) { on[i] = 1; m++; }
+  }
+  mesh.horns = m; if (!m || m > nV * 0.05) return;
+  for (let r = 0; r < 8; r++) { const add = []; for (let i = 0; i < nV; i++) if (!on[i]) for (let k = start[i]; k < start[i + 1]; k++) if (on[nbr[k]]) { add.push(i); break; } for (const i of add) on[i] = 1; }
+  const list = []; for (let i = 0; i < nV; i++) if (on[i]) list.push(i);
+  for (let k = 1; k < K; k++) { const w = Math.min(1, 1.6 * k / (K - 1)), f = relax(pos[k], list), p = pos[k]; for (const i of list) for (let q = 0; q < 3; q++) p[3 * i + q] += w * (f[3 * i + q] - p[3 * i + q]); 
+    // that took a little area away; the rest of the surface takes it up
+    const g = Math.sqrt(stats[0].area / areaVolume(p, tri).area), c = [0, 0, 0]; for (let i = 0; i < p.length; i++) c[i % 3] += p[i] / nV; for (let i = 0; i < p.length; i++) p[i] = c[i % 3] + (p[i] - c[i % 3]) * g;
+    const av = areaVolume(p, tri); stats[k].area = av.area; stats[k].volume = av.volume;
+  }
 }

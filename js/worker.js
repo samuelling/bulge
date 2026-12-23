@@ -54,12 +54,13 @@ onmessage = async (e) => {
     } else if (m.cmd === 'resegment') {
       doSegment(m.opts || {});
     } else if (m.cmd === 'build') {
-      let sentHead = false;
+      let sentHead = false, sentPair = false;
       const r = build(seg, m.opts || {}, progress, (head, seq, frame, stat, k) => {
         if (!sentHead) {
           sentHead = true;
           postMessage({ type: 'head', head: { quant: head.quant, centre: head.centre, brainTri: head.brainTri, curv: head.curv, skullPos: head.skullPos, skullTri: head.skullTri, exitsAt: head.exitsAt, euler: head.euler, brainMl: head.brainMl, cavityMl: head.cavityMl } });
         }
+        if (seq === 'free' && head.pair && !sentPair) { sentPair = true; postMessage({ type: 'pair', pair: head.pair }); }
         postMessage({ type: 'frame', seq, frame, stat, k });
       });
       postMessage({ type: 'done', area0: r.area0, volume0: r.volume0, frames: r.frames.length, exits: r.exits.map(x => x.name), who: r.who, when: r.when });

@@ -18,6 +18,7 @@ console.log('euler', r.euler, 'verts', r.frames[0].length / 3, 'frames', r.frame
 const common = { ...meta, quant: r.quant, centre: r.centre, area0: r.area0, volume0: r.volume0, brainMl: r.brainMl, cavityMl: r.cavityMl, euler: r.euler, exits: r.exits.map(e => e.name), exitsAt: r.exitsAt, opts };
 const main = await packBundle({ meta: { ...common, stats: r.stats }, brainTri: r.brainTri, curv: r.curv, who: r.who, when: r.when, frames: r.frames, skullPos: r.skullPos, skullTri: r.skullTri, deadZone });
 fs.writeFileSync(out, main);
-const free = await packBundle({ meta: { freeStats: r.freeStats }, freeFrames: r.freeFrames, deadZone });
+const free = await packBundle({ meta: { freeStats: r.freeStats }, freeFrames: r.freeFrames, pair: r.pair, deadZone });
 fs.writeFileSync(out.replace(/\.bulge$/, '') + '.free.bulge', free);
+console.log(r.pair ? `hemispheres: ${r.pair.nL} + ${r.pair.curv.length - r.pair.nL} vertices, ${r.pair.links.kind.length} fibres` : 'no hemispheres', r.notes.join(' '));
 console.log('bundle MB', (main.length / 1e6).toFixed(2), '+ free', (free.length / 1e6).toFixed(2));

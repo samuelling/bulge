@@ -9,11 +9,13 @@ export const SURF_DEFAULTS = {
   sulcus: 0.62,        // 0 = threshold at CSF, 1 = at grey matter; higher opens the sulci wider
   areaCap: 1,          // see brainSurface; 0 turns it off
   deepFillMm: 22,      // everything deeper than this under the hull is solid (ventricles, deep nuclei)
+  deepHemiMm: 20,      // the same for each hemisphere on its own (no skull)
+  split: 1,            // with no skull: 1 two hemispheres without cerebellum and brainstem, 0 the whole brain in one piece
   skullMm: 1.6,        // grid spacing for the displayed skull
 };
 
 // trilinear resample of a float volume onto a coarser grid
-function downsample(F, dims, s) {
+export function downsample(F, dims, s) {
   if (Math.abs(s - 1) < 1e-6) return { data: F, dims };
   const [nx, ny, nz] = dims, nxy = nx * ny;
   const m = [Math.floor((nx - 1) / s) + 1, Math.floor((ny - 1) / s) + 1, Math.floor((nz - 1) / s) + 1];
@@ -87,9 +89,15 @@ function traceCortex(seg, o, progress) {
   }
   const s = o.surfMm / vox;
   const ds = downsample(F, dims, s);
-  const G = ds.data, gd = ds.dims, gn = G.length;
+  const G = ds.data, gd = ds.dims;
 
   progress('Mending the topology', 0.46);
+  return meshField(G, gd, iso, hi, o, progress);
+}
+
+// The boundary of G > iso as one closed surface with the topology of a sphere, in mm.
+export function meshField(G, gd, iso, hi, o, progress = () => {}) {
+  const gn = G.length;
   let cand = new Uint8Array(gn);
   for (let i = 0; i < gn; i++) cand[i] = G[i] > iso ? 1 : 0;
   cand = fillHoles(largestComponent(cand, gd).mask, gd);

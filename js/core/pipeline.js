@@ -3,7 +3,8 @@ import { readVolume } from './nifti.js';
 import { resampleRAS } from './volume.js';
 import { segment, SEG_DEFAULTS } from './segment.js';
 import { brainSurface, skullSurface, skullSDF, hullDepth, wallArea, SURF_DEFAULTS } from './surface.js';
-import { inflate, inflateFree, quantiser, SIM_DEFAULTS } from './inflate.js';
+import { inflate, inflateFree, inflatePair, quantiser, SIM_DEFAULTS } from './inflate.js';
+import { hemispheres, plausible } from './hemi.js';
 import { quantiseStatic } from './pack.js';
 
 export const DEFAULTS = { ...SEG_DEFAULTS, ...SURF_DEFAULTS, ...SIM_DEFAULTS };
@@ -37,7 +38,26 @@ export function build(seg, opts = {}, progress = () => {}, onFrame = () => {}) {
   progress('Inflating', 0.7);
   const depth = hullDepth(seg);
   const sim = inflate(brain, sdf, seg.cavity, depth, opts, onFrame.bind(null, head, 'skull'), { exits: seg.exits, eyeballs: seg.eyeballs, wall: wallArea(seg) });
-  // and once more with nothing in the way
-  const free = inflateFree(brain, q, opts, onFrame.bind(null, head, 'free'));
-  return { ...head, frames: sim.frames, stats: sim.stats, freeFrames: free.frames, freeStats: free.stats, who: sim.who, when: sim.when, area0: sim.area0, volume0: sim.volume0, exits: seg.exits };
+  // and once more with nothing in the way: the two hemispheres, each a surface of its own. Without them (a scan the
+  // split makes no sense of) the whole brain goes in one piece.
+  let free = null, pair = null;
+  if (opts.split !== 0) {
+    try {
+      const h = hemispheres(seg, { ...SURF_DEFAULTS, ...opts }, progress);
+      if (plausible(h, seg)) pair = joinPair(h);
+      else head.notes = [...head.notes, 'The two hemispheres could not be told apart on this scan, so with no skull the brain inflates in one piece.'];
+      progress('Inflating each hemisphere', 0.96);
+      if (pair) free = inflatePair(h.sides, q, opts, onFrame.bind(null, { ...head, pair }, 'free'));
+    } catch (e) { console.warn('hemispheres:', e); pair = null; free = null; }
+  }
+  if (!free) free = inflateFree(brain, q, opts, onFrame.bind(null, head, 'free'));
+  return { ...head, frames: sim.frames, stats: sim.stats, pair, freeFrames: free.frames, freeStats: free.stats, who: sim.who, when: sim.when, area0: sim.area0, volume0: sim.volume0, exits: seg.exits };
+}
+
+// both hemispheres in one set of arrays, left first, with the pairs of vertices that callosum and commissures tie together
+export function joinPair({ sides: [a, b], links }) {
+  const nL = a.pos.length / 3, nV = nL + b.pos.length / 3, tri = new Uint32Array(a.tri.length + b.tri.length), curv = new Float32Array(nV), wall = new Uint8Array(nV);
+  tri.set(a.tri); for (let i = 0; i < b.tri.length; i++) tri[a.tri.length + i] = b.tri[i] + nL;
+  curv.set(a.curv); curv.set(b.curv, nL); wall.set(a.wall); wall.set(b.wall, nL);
+  return { nL, tri, curv, wall, links: { y: links.map(l => +l.y.toFixed(1)), z: links.map(l => +l.z.toFixed(1)), kind: links.map(l => l.kind), r: links.map(l => l.r), a: links.map(l => l.a), b: links.map(l => l.b + nL) } };
 }
