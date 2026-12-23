@@ -55,7 +55,7 @@ export function prfGrid(m) {
 // Y: Float32Array, voxel after voxel, m.T values each (percent signal). Results: x, y, size, amplitude, r2 per voxel.
 // Voxels below `floor` keep their grid answer. sink(k, out) is called now and then so that a map can fill in while it runs.
 export function fitPrf(m, Y, nv, { floor = 0.06, order = null, sink = null, negative = false } = {}) {
-  const { U, T, H, M } = m, G = prfGrid(m), out = { x: new Float32Array(nv), y: new Float32Array(nv), size: new Float32Array(nv), amp: new Float32Array(nv), r2: new Float32Array(nv) }, y = new Float64Array(T), q = new Float64Array(U), Q = new Float32Array(nv * U), YY = new Float64Array(nv);
+  const { U, T, H, M } = m, G = m.grid || (m.grid = prfGrid(m)), out = { x: new Float32Array(nv), y: new Float32Array(nv), size: new Float32Array(nv), amp: new Float32Array(nv), r2: new Float32Array(nv) }, y = new Float64Array(T), q = new Float64Array(U), Q = new Float32Array(nv * U), YY = new Float64Array(nv);
   for (let v = 0; v < nv; v++) {
     for (let t = 0; t < T; t++) y[t] = Y[v * T + t]; m.clean(y); let yy = 0; q.fill(0); for (let t = 0; t < T; t++) { const a = y[t]; yy += a * a; const o = t * U; for (let u = 0; u < U; u++) q[u] += H[o + u] * a; } YY[v] = yy; for (let u = 0; u < U; u++) Q[v * U + u] = q[u];
     let best = 0, bi = -1; if (yy > 0) for (let g = 0; g < G.n; g++) { let s = 0; const o = g * U; for (let u = 0; u < U; u++) s += G.R[o + u] * q[u]; if (negative ? Math.abs(s) > Math.abs(best) : s > best) { best = s; bi = g; } }

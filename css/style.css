@@ -169,3 +169,4 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 
 .camTear input[type=range]::-webkit-slider-runnable-track { height: 5px; background: var(--line); }
 .camTear input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
 .camTear input[type=range]::-moz-range-thumb { width: 20px; height: 20px; }
+@media (max-width: 380px) { .top { gap: 6px; padding-left: 11px; padding-right: 9px; } .mark { font-size: 16px; letter-spacing: .06em; } .camBtn .blob { padding: 8px 9px; font-size: 13px; } .camBtn svg { width: 17px; height: 17px; } .top .pill { padding: 8px 9px !important; font-size: 12px !important; } }

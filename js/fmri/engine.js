@@ -70,7 +70,7 @@ export class Engine {
   }
   prf(key, opts) {
     const { d, o, m, Y, use, nv } = this.prfInput(key, opts); let last = 0; d.prf = fitPrf(m, Y, nv, { floor: o.floor, negative: o.negative, sink: (what, p, out) => { const now = Date.now(); this.say({ type: 'step', msg: what === 'grid' ? 'Grid search, 2,000 pRFs per voxel' : 'Refining the good fits', p: what === 'grid' ? 0.35 * p : 0.35 + 0.65 * p }); if (now - last > 700) { last = now; d.prf = out; this.say({ type: 'partial', key, maps: this.prfMaps(key, false) }); } } });
-    d.prfModel = { m, Y, use }; return this.prfMaps(key);
+    d.prfModel = { m, Y, use, negative: !!o.negative }; return this.prfMaps(key);
   }
   prfMaps(key, sign = true) {
     const d = this.sets[key], p = d.prf, r2 = this.onSurf(d, p.r2), x = this.onSurf(d, p.x, p.r2), y = this.onSurf(d, p.y, p.r2), size = this.onSurf(d, p.size, p.r2), amp = this.onSurf(d, p.amp, p.r2), out = { r2, x, y, size, amp }; let far = 0; const f = d.stim; for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w; i++) for (let u = 0; u < f.frames.length; u += f.w * f.h) if (f.frames[u + j * f.w + i] > 127) { far = Math.max(far, Math.hypot(f.x[i], f.y[j])); break; } out.far = far;
@@ -114,7 +114,9 @@ export class Engine {
       out.beta = names.map(n => { const v = out.runs.map(r => take(r, n)).filter(x => x !== undefined); return { name: n, b: mean(v), runs: v }; });
       if (fir) out.fir = names.map(n => ({ name: n, b: designs[0].names.filter(c => c.startsWith(n + ' +')).map(c => mean(out.runs.map(r => r.b[r.cols.indexOf(c)]).filter(x => x !== undefined))) }));
     } else if (what === 'prf' && d.prf) {
-      if (!d.prfModel) { const { m, Y, use } = this.prfInput(key, d.prfOpts || {}); d.prfModel = { m, Y, use }; } const { m, Y, use } = d.prfModel, y = new Float64Array(m.T); let W = 0, p = { x: 0, y: 0, size: 0, amp: 0, r2: 0 }, wr = 0; for (let k = vertex * PER; k < vertex * PER + PER && S.idx[k] >= 0; k++) { const i = S.idx[k], w = S.w[k], g = w * d.prf.r2[i]; W += w; wr += g; for (const q of ['x', 'y', 'size', 'amp']) p[q] += g * d.prf[q][i]; p.r2 += w * d.prf.r2[i]; for (let t = 0; t < m.T; t++) y[t] += w * Y[i * m.T + t]; } for (const q of ['x', 'y', 'size', 'amp']) p[q] /= wr || 1; p.r2 /= W || 1; out.p = p; Object.assign(out, prfCurve(m, y.map(v => v / (W || 1)), p)); out.lens = use.map(i => d.runs[i].frames); out.names = use.map(i => d.runs[i].name); out.tr = d.runs[use[0]].tr; out.orders = use.map(i => d.runs[i].order); { let my = 0, ss = 0, sr = 0; for (const v of out.y) my += v / out.y.length; out.y.forEach((v, t) => { ss += (v - my) ** 2; sr += (v - out.fit[t]) ** 2; }); out.r2 = 1 - sr / (ss || 1); }
+      if (!d.prfModel) { const { m, Y, use } = this.prfInput(key, {}); d.prfModel = { m, Y, use }; } const { m, Y, use } = d.prfModel, y = new Float32Array(m.T); let W = 0; for (let k = vertex * PER; k < vertex * PER + PER && S.idx[k] >= 0; k++) { const i = S.idx[k], w = S.w[k]; W += w; for (let t = 0; t < m.T; t++) y[t] += w * Y[i * m.T + t]; } for (let t = 0; t < m.T; t++) y[t] /= W || 1;
+      // fitted to this spot's own time course: the average of its voxels' fields need not fit any of them
+      const own = fitPrf(m, y, 1, { floor: 0.02, negative: !!d.prfModel.negative }), p = { x: own.x[0], y: own.y[0], size: own.size[0], amp: own.amp[0], r2: own.r2[0] }; out.p = p; Object.assign(out, prfCurve(m, y, p)); out.lens = use.map(i => d.runs[i].frames); out.names = use.map(i => d.runs[i].name); out.tr = d.runs[use[0]].tr; out.orders = use.map(i => d.runs[i].order); { let my = 0, ss = 0, sr = 0; for (const v of out.y) my += v / out.y.length; out.y.forEach((v, t) => { ss += (v - my) ** 2; sr += (v - out.fit[t]) ** 2; }); out.r2 = 1 - sr / (ss || 1); }
     } else { out.runs = d.runs.map(r => ({ name: r.name, tr: r.tr, y: Float32Array.from(this._mix(d, S, vertex, r.Y, r.frames)), events: r.events })); }
     return out;
   }
