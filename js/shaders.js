@@ -72,11 +72,11 @@ varying vec3 vN; varying vec3 vP; varying vec3 vW;
 `;
 
 export const BRAIN_VS = VS_HEAD + JIGGLE_GLSL + `
-attribute float curv; attribute float thin; attribute vec3 rest; attribute float wall; varying float vWall;
+attribute float curv; attribute float thin; attribute vec3 rest; attribute float wall; varying float vWall; attribute vec4 paint; varying vec4 vPaint;
 uniform float uPulse;
 varying float vS; varying float vC; varying float vT; varying vec3 vR; varying float vSlot; uniform float uBack; uniform float uHide;
 void main() {
-  vC = curv; vT = thin; vR = rest; vSlot = jig.x; vWall = wall;
+  vC = curv; vT = thin; vR = rest; vSlot = jig.x; vWall = wall; vPaint = paint;
   vec3 n = normal, p = jiggle(position + normal * uPulse * thin, n); vS = jArea;
   vW = p; vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vP = mv.xyz; vN = normalMatrix * n;
@@ -85,7 +85,10 @@ void main() {
 
 export const BRAIN_FS = COMMON + `
 uniform vec3 uGyr; uniform vec3 uSulc; uniform float uEdge;
-varying float vS; varying float vC; varying float vT; varying vec3 vR; varying float vSlot; varying float vWall;
+varying float vS; varying float vC; varying float vT; varying vec3 vR; varying float vSlot; varying float vWall; varying vec4 vPaint;
+// a map painted on the cortex. It goes on after everything else, so its hue is the one in the key whatever the light
+// is doing: shading only dims it, and wet spots shine through as white
+vec3 painted(vec3 shown, float light, float shine) { return mix(shown, vPaint.rgb * light + shine, vPaint.a * 0.97); }
 // The brain packed inside a bulge, pressing out through the skin: 0 along the furrows between folds, rising to
 // 1 on their backs. (foldAt in viewer.js is the same thing, and moves the surface itself.)
 float fold(vec3 m) { vec3 q = m * 2.5 + 0.13 * vec3(n3(m * 1.4), n3(m * 1.4 + 0.37), n3(m * 1.4 + 0.71)); return smoothstep(0.0, 0.13, abs(n3(q) - 0.5)); }
@@ -106,7 +109,7 @@ void main() {
     float ndl = dot(N, uKey), k = max(ndl, 0.0) * mix(0.55, 1.0, shadow(ndl));
     vec3 c = base * (0.30 + 0.85 * k + 0.18 * (0.5 + 0.5 * N.y)) * mix(0.45, 1.0, occ);
     c += pow(max(dot(N, normalize(uKey + V)), 0.0), 60.0) * 0.12;
-    gl_FragColor = vec4(finish((c) * uTone), 1.0); return;
+    gl_FragColor = vec4(painted(finish((c) * uTone), (0.62 + 0.42 * k + 0.06 * N.y) * mix(0.68, 1.0, occ), pow(max(dot(N, normalize(uKey + V)), 0.0), 60.0) * 0.15), 1.0); return;
   }
   vec3 m = vR / 128.0;
   float blot = fbm(m * 1.3), fine = fbm(m * 7.0 + 0.2);
@@ -149,7 +152,8 @@ void main() {
   // wet film
   vec3 R = reflect(-V, Nb); float F = 0.035 + 0.75 * pow(1.0 - ndv, 5.0), rough = mix(0.16, 0.035, st) + 0.10 * (fine - 0.4) * (1.0 - st);
   vec3 wet = room(R, clamp(rough, 0.01, 1.0)) * F * mix(0.6, 1.45, st) * mix(0.25, 1.0, occ) * mix(0.35, 1.0, sh);
-  gl_FragColor = vec4(finish((lit + wet) * uTone), 1.0);
+  float glow = (0.60 + 0.46 * dif.g + 0.14 * strip + 0.05 * N.y) * mix(0.60, 1.0, occ) * mix(1.0, 0.80 + 0.26 * fo, st) * (0.94 + 0.12 * fine);
+  gl_FragColor = vec4(painted(finish((lit + wet) * uTone), min(glow, 1.06), min(0.45, 0.55 * dot(wet, vec3(0.3333)))), 1.0);
 }`;
 
 export const VESSEL_VS = VS_HEAD + JIGGLE_GLSL + `
@@ -187,7 +191,7 @@ void main() {
   gl_Position = sunk(projectionMatrix * mv, mv.xyz, uBack);
 }`;
 export const SKULL_FS = COMMON + `
-uniform vec3 uBone; uniform float uGlass; uniform float uCut; uniform float uCutDepth; uniform float uBlood; uniform vec4 uExit[8]; uniform int uExits;
+uniform vec3 uBone; uniform float uGlass; uniform float uCut; uniform float uCutDepth; uniform float uBlood; uniform vec4 uExit[10]; uniform int uExits;
 varying float vNear; varying float vJ; varying float vGap; varying vec3 vM;
 void main() {
   if (uCut > 0.5 && vNear > uCutDepth) discard;
@@ -211,7 +215,7 @@ void main() {
   if (uGore > 0.5) {
     // blood round every way out, running down from it
     float b = 0.0;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 10; i++) {
       if (i >= uExits) break;
       vec3 d = vM - uExit[i].xyz; float r = uExit[i].w, l2 = dot(d.xy, d.xy);
       float ring = exp(-dot(d, d) / (2.3 * r * r));

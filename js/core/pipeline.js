@@ -28,7 +28,7 @@ export function build(seg, opts = {}, progress = () => {}, onFrame = () => {}) {
   for (let i = 0; i < seg.cavity.length; i += 7) if (seg.cavity[i]) { cx += i % nx; cy += ((i / nx) | 0) % ny; cz += (i / (nx * ny)) | 0; cn++; }
   const centre = [cx / cn * seg.vox, cy / cn * seg.vox, cz / cn * seg.vox];
   const head = {
-    quant: q, centre, dims: seg.dims, vox: seg.vox,
+    quant: q, centre, dims: seg.dims, vox: seg.vox, origin: seg.origin,
     brainTri: brain.tri, curv: brain.curv, skullPos, skullTri: skull.tri,
     // where blood goes: round every exit, and all over where a face used to be
     exitsAt: [...seg.exits, ...(seg.torn ? [{ name: 'face', at: seg.torn }] : [])].map(e => ({ name: e.name, at: e.at.map(v => +(v * seg.vox).toFixed(1)), ...(e.gate ? { gate: e.gate.map(v => +(v * seg.vox).toFixed(1)) } : {}) })),
@@ -44,6 +44,7 @@ export function build(seg, opts = {}, progress = () => {}, onFrame = () => {}) {
   if (opts.split !== 0) {
     try {
       const h = hemispheres(seg, { ...SURF_DEFAULTS, ...opts }, progress);
+      seg.hind = h.hind;
       if (plausible(h, seg)) pair = joinPair(h);
       else head.notes = [...head.notes, 'The two hemispheres could not be told apart on this scan, so with no skull the brain inflates in one piece.'];
       progress('Inflating each hemisphere', 0.96);

@@ -25,6 +25,14 @@ export async function readVolume(arrayBuffer, name = '') {
   throw new Error('Not a NIfTI (.nii / .nii.gz) or FreeSurfer (.mgz) volume.');
 }
 
+// A run of volumes: as above, with every frame in `data`, how many there are (`frames`), and the time between them (`tr`, s; 0 if the file does not say).
+export async function readSeries(arrayBuffer, name = '') {
+  let buf = arrayBuffer; if (isGzip(buf)) buf = await gunzip(buf);
+  const dv = new DataView(buf), a = dv.getInt32(0, true), b = dv.getInt32(0, false);
+  if (![a, b].some(v => v === 348 || v === 540)) throw new Error((name || 'This file') + ' is not a NIfTI file (.nii or .nii.gz).');
+  return parseNifti(buf, true);
+}
+
 const NIFTI_TYPES = {
   2: [Uint8Array, 1, 'getUint8'], 4: [Int16Array, 2, 'getInt16'], 8: [Int32Array, 4, 'getInt32'],
   16: [Float32Array, 4, 'getFloat32'], 64: [Float64Array, 8, 'getFloat64'], 256: [Int8Array, 1, 'getInt8'],
@@ -43,18 +51,18 @@ function readTyped(buf, offset, count, Ctor, bytes, getter, little) {
   return out;
 }
 
-function parseNifti(buf) {
+function parseNifti(buf, all = false) {
   const dv = new DataView(buf);
   let little = true, v2 = false;
   const s = dv.getInt32(0, true);
   if (s === 348) little = true; else if (s === 540) { little = true; v2 = true; }
   else { little = false; v2 = dv.getInt32(0, false) === 540; }
-  let dim, datatype, pixdim, voxOffset, slope, inter, qcode, scode, qb, qc, qd, qx, qy, qz, srow;
+  let units = 0, dim, datatype, pixdim, voxOffset, slope, inter, qcode, scode, qb, qc, qd, qx, qy, qz, srow;
   if (!v2) {
     dim = []; for (let i = 0; i < 8; i++) dim.push(dv.getInt16(40 + 2 * i, little));
     datatype = dv.getInt16(70, little);
     pixdim = []; for (let i = 0; i < 8; i++) pixdim.push(dv.getFloat32(76 + 4 * i, little));
-    voxOffset = dv.getFloat32(108, little);
+    voxOffset = dv.getFloat32(108, little); units = dv.getUint8(123);
     slope = dv.getFloat32(112, little); inter = dv.getFloat32(116, little);
     qcode = dv.getInt16(252, little); scode = dv.getInt16(254, little);
     qb = dv.getFloat32(256, little); qc = dv.getFloat32(260, little); qd = dv.getFloat32(264, little);
@@ -64,7 +72,7 @@ function parseNifti(buf) {
     dim = []; for (let i = 0; i < 8; i++) dim.push(Number(dv.getBigInt64(16 + 8 * i, little)));
     datatype = dv.getInt16(12, little);
     pixdim = []; for (let i = 0; i < 8; i++) pixdim.push(dv.getFloat64(104 + 8 * i, little));
-    voxOffset = Number(dv.getBigInt64(168, little));
+    voxOffset = Number(dv.getBigInt64(168, little)); units = dv.getInt32(500, little);
     slope = dv.getFloat64(176, little); inter = dv.getFloat64(184, little);
     qcode = dv.getInt32(344, little); scode = dv.getInt32(348, little);
     qb = dv.getFloat64(352, little); qc = dv.getFloat64(360, little); qd = dv.getFloat64(368, little);
@@ -76,7 +84,8 @@ function parseNifti(buf) {
   const t = NIFTI_TYPES[datatype];
   if (!t) throw new Error('Unsupported NIfTI datatype ' + datatype + ' (RGB/complex volumes are not T1s).');
   const off = Math.max(v2 ? 544 : 352, Math.round(voxOffset));
-  const data = readTyped(buf, off, nx * ny * nz, t[0], t[1], t[2], little);
+  const frames = all ? Math.max(1, dim[0] > 3 ? dim[4] : 1) : 1, data = readTyped(buf, off, nx * ny * nz * frames, t[0], t[1], t[2], little);
+  const tu = units & 56, trRaw = Math.abs(pixdim[4]) || 0, tr = tu === 16 ? trRaw / 1000 : tu === 24 ? trRaw / 1e6 : trRaw > 60 ? trRaw / 1000 : trRaw;
   const dx = Math.abs(pixdim[1]) || 1, dy = Math.abs(pixdim[2]) || 1, dz = Math.abs(pixdim[3]) || 1;
   const A = new Float64Array(16); A[15] = 1;
   if (scode > 0 && srow.some((v, i) => i % 4 !== 3 && v !== 0)) {
@@ -99,7 +108,7 @@ function parseNifti(buf) {
     A[3] = -dx * nx / 2; A[7] = -dy * ny / 2; A[11] = -dz * nz / 2;
   }
   return {
-    dims: [nx, ny, nz], data, affine: A,
+    dims: [nx, ny, nz], data, affine: A, frames, tr,
     slope: (slope && isFinite(slope)) ? slope : 1, inter: isFinite(inter) ? inter : 0,
     voxel: [dx, dy, dz], format: v2 ? 'NIfTI-2' : 'NIfTI-1', oriented: scode > 0 || qcode > 0,
   };

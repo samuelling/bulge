@@ -4,7 +4,9 @@ import { resampleRAS } from './core/volume.js';
 import { segment } from './core/segment.js';
 import { build } from './core/pipeline.js';
 
-let ras = null, volInfo = null, seg = null;
+import { Engine } from './fmri/engine.js';
+
+let lab = null, ras = null, volInfo = null, seg = null;
 const progress = (msg, p) => postMessage({ type: 'progress', msg, p });
 
 // three orthogonal slices through the cavity centre, with brain outline and skull tint
@@ -44,6 +46,11 @@ function doSegment(opts) {
 
 onmessage = async (e) => {
   const m = e.data;
+  if (m.cmd === 'lab') {      // the fMRI lab: a call on its engine, answered with the same id
+    try { lab = lab || new Engine(x => postMessage({ type: 'lab', say: x })); const args = m.call === 'prep' ? [seg, ...m.args] : m.args; postMessage({ type: 'lab', id: m.id, ok: true, result: await lab[m.call](...args) }); }
+    catch (err) { console.error(err); postMessage({ type: 'lab', id: m.id, ok: false, error: (err && err.message) || String(err) }); }
+    return;
+  }
   try {
     if (m.cmd === 'prepare') {
       progress('Reading the volume', 0);
@@ -58,7 +65,7 @@ onmessage = async (e) => {
       const r = build(seg, m.opts || {}, progress, (head, seq, frame, stat, k) => {
         if (!sentHead) {
           sentHead = true;
-          postMessage({ type: 'head', head: { quant: head.quant, centre: head.centre, brainTri: head.brainTri, curv: head.curv, skullPos: head.skullPos, skullTri: head.skullTri, exitsAt: head.exitsAt, euler: head.euler, brainMl: head.brainMl, cavityMl: head.cavityMl } });
+          postMessage({ type: 'head', head: { quant: head.quant, centre: head.centre, origin: head.origin, brainTri: head.brainTri, curv: head.curv, skullPos: head.skullPos, skullTri: head.skullTri, exitsAt: head.exitsAt, euler: head.euler, brainMl: head.brainMl, cavityMl: head.cavityMl } });
         }
         if (seq === 'free' && head.pair && !sentPair) { sentPair = true; postMessage({ type: 'pair', pair: head.pair }); }
         postMessage({ type: 'frame', seq, frame, stat, k });

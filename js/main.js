@@ -2,6 +2,7 @@ import { Viewer } from './viewer.js';
 import { packBundle, unpackBundle } from './core/pack.js';
 import { DEFAULTS } from './core/pipeline.js';
 import { FaceRig } from './face.js';
+import { Lab } from './lab.js';
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -76,14 +77,13 @@ let freeLoading = null;
 async function setSkull(v) {
   S.skull = v;
   viewer.setSkullMode(v);
-  if (v !== 'off') { viewer.setSequence('skull'); setMark(); setT(S.t); showApart(); return; }
+  if (v !== 'off') { viewer.setSequence('skull'); setMark(); setT(S.t); showApart(); lab.surfaceChanged(); return; }
   if (!viewer.has('free') && S.source === 'demo' && !S.busy) {
     if (!freeLoading) {
       freeLoading = (async () => {
         $('whoSub').textContent = 'fetching the no-skull inflation…';
         try {
-          const b = await unpackBundle(await fetchWithProgress(P.get('free') || DEMO.free, () => {}));
-          if (S.source === 'demo' && !viewer.has('free')) { takePair(b.pair); b.freeFrames.forEach((f, k) => pushFrame(f, b.meta.freeStats[k], 'free')); }
+          const buf = await fetchWithProgress(P.get('free') || DEMO.free, () => {}); if (S.source === 'demo') await addFree(buf);
         } catch (e) { console.error(e); }
         setWho(); freeLoading = null;
       })();
@@ -91,9 +91,11 @@ async function setSkull(v) {
     await freeLoading;
   }
   if (S.skull === 'off' && viewer.has('free')) viewer.setSequence('free');
-  setMark(); setT(S.t); showApart();
+  setMark(); setT(S.t); showApart(); lab.surfaceChanged();
   window.freeReady = viewer.has('free');
 }
+// the no-skull run of a demo head comes in a file of its own
+async function addFree(buf) { const head = S.head, b = await unpackBundle(buf); if (S.head !== head || viewer.has('free')) return; takePair(b.pair); b.freeFrames.forEach((f, k) => pushFrame(f, b.meta.freeStats[k], 'free')); }
 // With no skull the two hemispheres are separate, and can be pulled apart as far as the callosum lets them.
 function takePair(pair) { S.pair = pair || null; if (pair) viewer.setPair(pair); }
 function showApart() { $('apartRow').hidden = !viewer.pair || !!viewer.puppet && cam.over; }
@@ -113,7 +115,7 @@ segmented('faceSeg', async (v) => {
   } catch (e) { console.error(e); facing = was; setWho(); showFace(); }
   window.faced = v;
 });
-function showFace() { $('faceSeg').hidden = S.source !== 'demo'; $('faceSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === facing)); }
+function showFace() { $('faceSeg').hidden = S.source !== 'demo' || !!(window.lab && lab.on); $('faceSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === facing)); }
 segmented('viewSeg', (v) => { viewer.zoomTouched = false; viewer.setView(v); });
 segmented('shadeSeg', (v) => viewer.setShade(v));
 
@@ -138,7 +140,7 @@ function pushFrame(frame, stat, which = 'skull') {
 
 async function loadBundleBuffer(buf, label, sub) {
   const b = await unpackBundle(buf);
-  showSubject({ quant: b.meta.quant, centre: b.meta.centre, brainTri: b.brainTri, curv: b.curv, skullPos: b.skullPos, skullTri: b.skullTri, exitsAt: b.meta.exitsAt, who: b.who, when: b.when });
+  showSubject({ quant: b.meta.quant, centre: b.meta.centre, origin: b.meta.origin, brainTri: b.brainTri, curv: b.curv, skullPos: b.skullPos, skullTri: b.skullTri, exitsAt: b.meta.exitsAt, who: b.who, when: b.when });
   b.frames.forEach((f, k) => pushFrame(f, b.meta.stats[k]));
   takePair(b.pair);
   if (b.freeFrames) b.freeFrames.forEach((f, k) => pushFrame(f, b.meta.freeStats[k], 'free'));
@@ -164,6 +166,8 @@ async function loadDemo() {
   $('loading').hidden = false;
   try {
     const buf = await fetchWithProgress(P.get('bundle') || DEMO.bundle, (p) => { $('loadBar').style.width = (p * 100).toFixed(0) + '%'; });
+    // somebody may have gone straight into the lab, or picked a scan of their own, while this was on its way
+    if (S.head || S.busy) { $('loading').hidden = true; window.ready = true; return; }
     $('loadMsg').textContent = 'Unpacking';
     await loadBundleBuffer(buf, DEMO.label, DEMO.sub);
     S.source = 'demo'; S.workerHasVolume = false;
@@ -176,32 +180,36 @@ async function loadDemo() {
     window.failed = String(e);
   }
 }
+function applyFlags() {
+  if (P.get('fx')) { viewer.lockFx = true; viewer.fx = +P.get('fx'); }
+  if (P.get('still')) viewer.throb = false;
+  if (P.get('jiggle')) { viewer.jiggle.strength = Math.max(0, Math.min(2.5, +P.get('jiggle') || 0)); viewer.jiggle.on = viewer.jiggle.strength > 0; }
+}
 function applyParams() {
   if (P.get('skull')) { $('skullSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === P.get('skull'))); setSkull(P.get('skull')); }
   if (P.get('view')) viewer.setView(P.get('view'));
   if (P.get('shade')) { viewer.setShade(P.get('shade')); $('shadeSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === viewer.shade)); }
-  if (P.get('fx')) { viewer.lockFx = true; viewer.fx = +P.get('fx'); }
-  if (P.get('still')) viewer.throb = false;
-  if (P.get('jiggle')) { viewer.jiggle.strength = Math.max(0, Math.min(2.5, +P.get('jiggle') || 0)); viewer.jiggle.on = viewer.jiggle.strength > 0; }
   if (P.get('t')) setT(+P.get('t'));
   if (P.get('apart')) setApart(+P.get('apart'));
   if (P.get('tear')) { viewer.tear = +P.get('tear'); $('tear').value = 100 * viewer.tear; }
   if (P.get('over')) $('camSeg').querySelector('[data-v=over]').click();
   if (P.get('cam')) startCam();
-  if (P.get('play') || (!location.search && !viewer.still)) setTimeout(() => { if (S.t === 0 && !S.busy && $('flow').hidden && $('about').hidden) startPlay(); }, 1100);
+  if (P.get('play') || (!location.search && !viewer.still && !lab.on)) setTimeout(() => { if (S.t === 0 && !S.busy && !lab.on && $('flow').hidden && $('about').hidden) startPlay(); }, 1100);
 }
 
 // ---------- your face drives the skull ----------
 const cam = new FaceRig($('camVid'), $('cam'), (msg, f) => { $('camMsg').textContent = msg || ''; $('camBarBox').hidden = f === undefined || f >= 1; if (f !== undefined) $('camBar').style.width = (f * 100).toFixed(0) + '%'; });
-window.cam = cam; let camWanted = false;
+window.cam = cam; let camWanted = false, camFolded = false;
 function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; $('camTear').hidden = !cam.over; showApart(); }
 // how much skin is gone follows the inflation until this is touched
 $('tear').addEventListener('input', (e) => { viewer.tear = e.target.value / 100; });
 async function startCam() {
+  // on a phone the lab's panel would sit where your face goes
+  if (!camWanted && lab.on && innerWidth < 760 && !document.body.classList.contains('labFolded')) { lab.fold(true); camFolded = true; }
   camWanted = true; $('camBox').hidden = $('viewSeg').hidden = false; $('btnCam').classList.add('on'); $('btnCam').setAttribute('aria-pressed', 'true');
   try { await cam.start(); if (camWanted && cam.on) { viewer.setPuppet(cam.p); $('viewSeg').hidden = true; showOver(); } } catch (e) { camWanted = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
 }
-function stopCam() { camWanted = false; cam.stop(); viewer.setPuppet(null); showOver(); $('camBox').hidden = true; $('viewSeg').hidden = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
+function stopCam() { if (camFolded && lab.on) lab.fold(false); camFolded = false; camWanted = false; cam.stop(); viewer.setPuppet(null); showOver(); $('camBox').hidden = true; $('viewSeg').hidden = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
 $('btnCam').addEventListener('click', () => (camWanted ? stopCam() : startCam()));
 $('camStop').addEventListener('click', stopCam);
 $('camCentre').addEventListener('click', () => cam.recentre());
@@ -218,11 +226,12 @@ function getWorker() {
   worker.onerror = (e) => flowError(e.message || 'The worker crashed, probably out of memory.');
   return worker;
 }
-function killWorker() { if (worker) { worker.terminate(); worker = null; S.workerHasVolume = false; } }
+function killWorker() { if (worker) { worker.terminate(); worker = null; S.workerHasVolume = false; lab.lost(); } }
 
 let autoBuild = false, liveStarted = false;
 function onWorker(e) {
   const m = e.data;
+  if (m.type === 'lab') { lab.heard(m); return; }
   if (m.type === 'progress') {
     $('flowBar').style.width = Math.round(m.p * 100) + '%'; $('flowMsg').textContent = m.msg;
   } else if (m.type === 'prepared') {
@@ -269,7 +278,7 @@ function onWorker(e) {
     $('flow').hidden = true;
     S.source = S.pendingSource || 'own'; facing = 'face'; showFace();
     if (S.skull === 'off') viewer.setSequence('free');
-    setT(0); viewer.grow(); setMark(); showApart(); startPlay();
+    setT(0); viewer.grow(); setMark(); showApart(); if (!lab.subjectReady()) startPlay();
     window.done = true;
   } else if (m.type === 'error') {
     flowError(m.message);
@@ -293,7 +302,7 @@ $('btnOwn').addEventListener('click', () => { showStep(1); });
 $('flowClose').addEventListener('click', () => { $('flow').hidden = true; });
 $('hideFlow').addEventListener('click', () => { $('flow').hidden = true; });
 $('errBack').addEventListener('click', () => showStep(1));
-$('who').addEventListener('click', () => { $('about').hidden = false; });
+for (const id of ['who', 'mark']) $(id).addEventListener('click', () => { $('about').hidden = false; });
 $('aboutClose').addEventListener('click', () => { $('about').hidden = true; });
 for (const id of ['flow', 'shop', 'about']) $(id).addEventListener('click', (e) => { if (e.target === $(id)) $(id).hidden = true; });
 
@@ -343,6 +352,7 @@ const DIALS = [
   ['noseMm', 'Nose passage', 'mm radius of the way down through the nasal cavity.', 3, 10, 0.5],
   ['deface', 'Tear the face off', '1 shears the face from an intact skull, as defacing does to a scan. The eyes go with it.', 0, 1, 1],
   ['earMm', 'Ear passage', 'mm radius of the way out through each ear canal. 0 leaves the ears shut.', 0, 9, 0.5],
+  ['backMm', 'Holes at the back', 'mm radius of two holes cut behind the visual cortex, one for each half. No skull has these. 0 leaves the back whole.', 0, 18, 1],
   ['evenShading', 'Even out shading', '1 corrects the coil’s bright and dim zones before anything else reads the scan.', 0, 1, 1],
   ['boneStrict', 'Bone threshold', 'How dark counts as bone: 0 as dark as fluid, 0.5 halfway to grey matter.', 0, 0.5, 0.05],
   ['faceCloseMm', 'Face mending', 'Holes in the facial bones narrower than twice this are filled.', 0, 6, 0.4],
@@ -365,7 +375,7 @@ const DIALS = [
   ['split', 'Split the hemispheres', '1 takes off cerebellum and brainstem and inflates each hemisphere on its own in the “No skull” view. 0 leaves the brain in one piece.', 0, 1, 1],
   ['freeSteps', 'No-skull smoothing', 'Steps of free inflation for the “No skull” view.', 100, 1500, 50],
 ];
-const SEG_KEYS = ['erodeMm', 'csfShellMm', 'boneCloseMm', 'skinMm', 'sealVault', 'hullCloseMm', 'neckCutMm', 'exits', 'orbitMm', 'noseMm', 'magnumMm', 'earMm', 'deface', 'evenShading', 'boneStrict', 'boneEdgeMm', 'faceCloseMm', 'plateMm', 'vaultCloseMm', 'vaultSmoothMm'];
+const SEG_KEYS = ['erodeMm', 'csfShellMm', 'boneCloseMm', 'skinMm', 'sealVault', 'hullCloseMm', 'neckCutMm', 'exits', 'orbitMm', 'noseMm', 'magnumMm', 'earMm', 'backMm', 'deface', 'evenShading', 'boneStrict', 'boneEdgeMm', 'faceCloseMm', 'plateMm', 'vaultCloseMm', 'vaultSmoothMm'];
 let shopVals = {};
 function buildShop() {
   const box = $('dials'); box.innerHTML = '';
@@ -407,7 +417,7 @@ $('shopRun').addEventListener('click', async () => {
       autoBuild = true; prepare(buf, DEMO.name);
     } catch (e) { flowError(e.message || String(e)); }
   } else {
-    flowError('The original scan is no longer in memory. Pick the T1 again and the workshop settings will be used.');
+    flowError(S.source === 'lab' ? 'The lab’s demo head comes ready-made, without its scan. The workshop needs a T1: pick one, and these settings will be used on it.' : 'The original scan is no longer in memory. Pick the T1 again and the workshop settings will be used.');
   }
 });
 
@@ -425,7 +435,7 @@ $('saveBulge').addEventListener('click', async () => {
   const btn = $('saveBulge'); btn.textContent = 'Packing…';
   try {
     if (S.skull !== 'off' && S.source === 'demo' && !viewer.has('free')) { const keep = S.skull; await setSkull('off'); await setSkull(keep); }
-    const meta = { label: S.name, credit: S.source === 'demo' ? DEMO.credit : '', quant: S.head.quant, centre: S.head.centre, stats: S.stats, freeStats: S.freeStats, area0: S.meta.area0, euler: S.meta.euler, brainMl: S.meta.brainMl, cavityMl: S.meta.cavityMl, exits: S.meta.exits, exitsAt: S.head.exitsAt, opts: S.meta.opts };
+    const meta = { label: S.name, credit: S.source === 'demo' ? DEMO.credit : S.meta.credit || '', quant: S.head.quant, centre: S.head.centre, origin: S.head.origin, stats: S.stats, freeStats: S.freeStats, area0: S.meta.area0, euler: S.meta.euler, brainMl: S.meta.brainMl, cavityMl: S.meta.cavityMl, exits: S.meta.exits, exitsAt: S.head.exitsAt, opts: S.meta.opts };
     const bytes = await packBundle({ meta, brainTri: S.head.brainTri, curv: S.head.curv, who: S.head.who, when: S.head.when, frames: S.frames, freeFrames: S.freeFrames.length ? S.freeFrames : undefined, pair: S.pair || undefined, skullPos: S.head.skullPos, skullTri: S.head.skullTri });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
@@ -440,10 +450,19 @@ window.addEventListener('keydown', (e) => {
 });
 
 // tell the viewer how much of the screen the top bar and the dock cover
-function measure() { viewer.setInsets(document.querySelector('.top').offsetHeight, $('dock').offsetHeight * 0.82); }
+const lab = new Lab({ viewer, S, $, worker: getWorker, fetchWithProgress, loadBundleBuffer, addFree, setT, setApart, stopPlay, showFace, measure: () => measure(),
+  pickSkull: (v) => { $('skullSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); return setSkull(v); },
+  // leaving the lab while its own demo head is on show brings the first head back
+  demoBack: async () => {
+    if (S.source !== 'lab') return; const head = S.head; $('whoSub').textContent = 'fetching the first head…';
+    try { const buf = await fetchWithProgress(DEMO.bundle, () => {}); if (S.head !== head || lab.on) return setWho(); await loadBundleBuffer(buf, DEMO.label, DEMO.sub); S.source = 'demo'; facing = 'face'; showFace(); setApart(0); viewer.resetView(); await setSkull(S.skull); setT(0.4); } catch (e) { console.error(e); setWho(); }
+  } });
+window.lab = lab;
+function measure() { const p = lab.space(); viewer.setInsets(document.querySelector('.top').offsetHeight, $('dock').offsetHeight * 0.82 + p.bottom, p.right, p.left); }
 new ResizeObserver(measure).observe($('dock'));
 window.addEventListener('resize', measure);
 measure();
 
-setWho();
-loadDemo();
+setWho(); applyFlags();
+// ?lab goes straight to the fMRI lab, without fetching the first head for nothing (?lab=prf, glm, or a step from 1 to 4)
+if (P.has('lab')) { $('loading').hidden = true; window.ready = true; lab.open(P.get('lab')); } else loadDemo();

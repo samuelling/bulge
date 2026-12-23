@@ -119,7 +119,7 @@ function normalsAndArea(pos, tri, nrm, area, ns, bad, inn, w = 0) {
 }
 
 // share of the outside area each exit's bulge is steered toward
-const SHARE = { 'left orbit': 0.25, 'right orbit': 0.25, 'nose': 0.12, 'foramen magnum': 0.2, 'left ear': 0.09, 'right ear': 0.09 };
+const SHARE = { 'left orbit': 0.25, 'right orbit': 0.25, 'nose': 0.12, 'foramen magnum': 0.2, 'left ear': 0.09, 'right ear': 0.09, 'left back': 0.35, 'right back': 0.35 };
 
 export function inflate(mesh, sdf, cavity, depth, userOpts = {}, onFrame = () => {}, anatomy = {}) {
   const o = { ...SIM_DEFAULTS, ...userOpts };
@@ -260,9 +260,26 @@ export function inflate(mesh, sdf, cavity, depth, userOpts = {}, onFrame = () =>
   const lap = (x, out) => {
     for (let i = 0; i < nV; i++) {
       const a = start[i], b = start[i + 1];
+      if (cut) { let s = 0; for (let k = a; k < b; k++) if (!cut[k]) s += x[i] - x[nbr[k]]; out[i] = s; continue; }
       let s = 0; for (let k = a; k < b; k++) s += x[nbr[k]];
       out[i] = (b - a) * x[i] - s;
     }
+  };
+  // The holes at the back lie across the stream of cortex that runs down the inside of the skull to the big opening
+  // underneath. Left alone, cortex would ride out over the bulge and in again below, and what sat behind the hole would
+  // be the first to go. So those bulges are fed evenly all round the rim: as much as they are short of, the same for
+  // every edge across it, and never back in. What was behind the hole ends up at the tip.
+  const hold = exits.map(e => / back$/.test(e.name)), cut = hold.some(Boolean) ? new Uint8Array(nbr.length) : null;
+  const feedRims = () => {
+    cut.fill(0); const H = exits.length, need = new Float64Array(H), edges = new Int32Array(H), n = new Int32Array(H), rim = [];
+    for (let q2 = 0; q2 < nList; q2++) {
+      const i = list[q2], e = label[i]; if (!hold[e]) continue; need[e] -= rhs[i]; n[e]++;
+      for (let k = start[i]; k < start[i + 1]; k++) { const j = nbr[k]; if (label[j] >= 0 && hold[label[j]]) continue; cut[k] = 1; for (let m = start[j]; m < start[j + 1]; m++) if (nbr[m] === i) { cut[m] = 1; break; } edges[e]++; rim.push(i, j); }
+    }
+    for (let r = 0; r < rim.length; r += 2) { const e = label[rim[r]], f = Math.max(0, need[e]) / edges[e]; rhs[rim[r]] += f; rhs[rim[r + 1]] -= f; }
+    // cut off from each other, the parts have to balance on their own
+    let rest = 0, m = 0; for (let i = 0; i < nV; i++) { const e = label[i]; if (e >= 0 && hold[e]) { if (need[e] < 0 || !edges[e]) rhs[i] += need[e] / n[e]; } else { rest += rhs[i]; m++; } }
+    rest /= m; for (let i = 0; i < nV; i++) if (!(label[i] >= 0 && hold[label[i]])) rhs[i] -= rest;
   };
 
   // Where is there too much cortex per unit of surface, and where too little? Solve for the potential
@@ -277,6 +294,7 @@ export function inflate(mesh, sdf, cavity, depth, userOpts = {}, onFrame = () =>
     for (let i = 0; i < nV; i++) { rhs[i] = area0[i] - rho * area[i]; dev += Math.abs(rhs[i]); }
     spread = dev / sm;
     // conjugate gradients, warm-started from the last potential
+    if (cut) feedRims();
     lap(phi, Ap);
     let rs = 0;
     for (let i = 0; i < nV; i++) { rr[i] = rhs[i] - Ap[i]; pp[i] = rr[i]; rs += rr[i] * rr[i]; }
@@ -297,6 +315,7 @@ export function inflate(mesh, sdf, cavity, depth, userOpts = {}, onFrame = () =>
       const px = pos[o3], py = pos[o3 + 1], pz = pos[o3 + 2], f0 = phi[i];
       let gx = 0, gy = 0, gz = 0, w = 0;
       for (let k = a; k < b; k++) {
+        if (cut && cut[k]) continue;
         const jv = nbr[k], j = jv * 3, ex = pos[j] - px, ey = pos[j + 1] - py, ez = pos[j + 2] - pz, df = phi[jv] - f0;
         gx += df * ex; gy += df * ey; gz += df * ez; w += ex * ex + ey * ey + ez * ez;
       }
@@ -312,8 +331,9 @@ export function inflate(mesh, sdf, cavity, depth, userOpts = {}, onFrame = () =>
       for (let i = 0; i < nV; i++) {
         const a = start[i], b = start[i + 1], o3 = i * 3;
         let sx = vel[o3], sy = vel[o3 + 1], sz = vel[o3 + 2];
-        for (let k = a; k < b; k++) { const j = nbr[k] * 3; sx += vel[j]; sy += vel[j + 1]; sz += vel[j + 2]; }
-        const d = 1 / (b - a + 1);
+        let n1 = 1;
+        for (let k = a; k < b; k++) { if (cut && cut[k]) continue; const j = nbr[k] * 3; sx += vel[j]; sy += vel[j + 1]; sz += vel[j + 2]; n1++; }
+        const d = 1 / n1;
         tmp[o3] = sx * d; tmp[o3 + 1] = sy * d; tmp[o3 + 2] = sz * d;
       }
       vel.set(tmp);

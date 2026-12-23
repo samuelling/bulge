@@ -23,6 +23,7 @@ export const SEG_DEFAULTS = {
   magnumMm: 13,        // radius of the foramen magnum
   deface: 0,           // 1: tear the face off an intact scan, the way defacing does
   earMm: 5,            // radius of the way out through the ear (0 leaves the ears shut)
+  backMm: 0,           // radius of two holes cut at the back, one over the visual cortex of each half. No skull has these
   vaultCloseMm: 6,     // closing radius over the forehead and crown, where bright marrow leaves craters
 };
 
@@ -186,6 +187,9 @@ export function segment(ras, userOpts = {}, progress = () => {}) {
   let top = 255, acc = 0; while (top > 1 && acc + dh[top] < tot * 0.004) acc += dh[top--];
   const t1 = otsu(dh, 0, top), t2 = otsu(dh, t1 + 1, top);
   let WM = peak(dh, t2 + 1, top), GM = peak(dh, t1 + 1, t2), CSF = peak(dh, 1, t1);
+  // With strong grey/white contrast the split falls inside the white peak: "grey" is then only the white peak's shoulder,
+  // and the real grey peak is the one below it
+  if (GM >= t2 - 1 && CSF < t1 - 4 && CSF > 0.42 * WM && CSF < 0.88 * WM) { GM = CSF; CSF = Math.round(0.35 * GM); }
   if (!(GM < 0.93 * WM && GM > 0.4 * WM)) { GM = Math.round(0.74 * WM); notes.push('Grey/white contrast looked odd; used a typical ratio.'); }
   if (!(CSF < 0.75 * GM)) { CSF = Math.round(0.35 * GM); }
   const tLo = Math.round(CSF + 0.5 * (GM - CSF)), tHi = Math.min(255, Math.round(WM + 0.9 * (WM - GM)));
@@ -476,6 +480,17 @@ export function segment(ras, userOpts = {}, progress = () => {}) {
       carveCapsule(skull, dims, drum, [0, 1, 2].map(k => T[k] + (T[k] - drum[k]) / dl * mm(5)), r);
       carveCapsule(skull, dims, drum, mouth, r);
       exits.push({ name: sgn < 0 ? 'left ear' : 'right ear', at: mouth, gate: T });
+    }
+    // holes at the back: through the bone behind each occipital pole, for watching the visual cortex come out
+    if (o.backMm > 0) for (const sgn of [-1, 1]) {
+      const r = mm(o.backMm), x0 = Math.round(mid + sgn * Math.max(mm(18), r + mm(6.5))), w = Math.round(mm(3)); let by = ny;
+      const zA = Math.round(fm[2] + mm(28)), zB = Math.min(nz - 1, Math.round(fm[2] + mm(80))), rows = [];
+      for (let z = zA; z <= zB; z++) { let y1 = ny; for (let x = x0 - w; x <= x0 + w; x++) for (let y = 0; y < y1; y++) if (cavity[x + nx * y + nxy * z]) { y1 = y; break; } rows.push(y1); if (y1 < by) by = y1; }
+      if (by >= ny) continue;
+      // the occipital pole sits at the foot of the flat back of the brain, just above where it turns under to the cerebellum
+      const z0 = zA + rows.findIndex(y => y <= by + mm(4)) + mm(2), pole = [x0, by, z0], out = [x0 + sgn * mm(9), by - mm(42), z0];
+      carveCapsule(skull, dims, [pole[0], pole[1] + mm(6), pole[2]], pole, r); carveCapsule(skull, dims, pole, out, r);
+      exits.push({ name: sgn < 0 ? 'left back' : 'right back', at: [x0 + sgn * mm(2), by - mm(8), pole[2]], gate: pole });
     }
     // Plates a voxel thick vanish when the skull is drawn but would still stop the cortex, like a cage
     // nobody can see. What is not solid enough to show is not solid (the braincase's own shell excepted).

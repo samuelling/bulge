@@ -11,7 +11,7 @@ import { Skin } from './skin.js';
 import { Cords } from './cords.js';
 
 const KEY = new THREE.Vector3(-0.44, 0.66, 0.61).normalize();       // the lamp, in view space
-const EXIT_R = { 'left orbit': 17, 'right orbit': 17, nose: 12, 'foramen magnum': 17, 'left ear': 10, 'right ear': 10, face: 34 };
+const EXIT_R = { 'left orbit': 17, 'right orbit': 17, nose: 12, 'foramen magnum': 17, 'left ear': 10, 'right ear': 10, 'left back': 17, 'right back': 17, face: 34 };
 
 // tileable smooth noise in a box: 8 lattice cells across 64 texels
 const noise = new Float32Array(64 * 64 * 64);
@@ -88,12 +88,12 @@ export class Viewer {
   // bring up the surface that goes with the active run
   _sheet() {
     if (!this.brain) return; const sh = this.sheets[this.active] || this.sheets.skull; if (this.sh === sh) return;
-    if (this.vessels) this.vessels.visible = false; this.sh = sh; this.brain.geometry = sh.geo; if (this.vessels) this.vessels.visible = this.shade !== 'map'; this.jigFor = null;
+    if (this.vessels) this.vessels.visible = false; this.sh = sh; this.brain.geometry = sh.geo; if (this.vessels) this.vessels.visible = this.shade !== 'map' && !this.noVessels; this.jigFor = null;
   }
   _newSheet(tri, curv, side, wall) {
     const n = curv.length, h = { nV: n, tri, curv, side, pos: new Float32Array(n * 3), nrm: new Float32Array(n * 3), thin: new Float32Array(n), area: new Float32Array(n), area0: null, rest: new Float32Array(n * 3), hasRest: false, jig: new Float32Array(n * 2), lobe: null, ves: null, vessels: null };
     const g = h.geo = new THREE.BufferGeometry(), put = (k, a, m, live) => { const b = new THREE.BufferAttribute(a, m); if (live) b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, b); };
-    put('position', h.pos, 3, true); put('normal', h.nrm, 3, true); put('curv', curv, 1); put('thin', h.thin, 1, true); put('rest', h.rest, 3); put('jig', h.jig, 2, true); if (side) put('side', side, 1); if (wall) put('wall', wall, 1);
+    put('position', h.pos, 3, true); put('normal', h.nrm, 3, true); put('curv', curv, 1); put('thin', h.thin, 1, true); put('rest', h.rest, 3); put('jig', h.jig, 2, true); h.paint = new Uint8Array(n * 4); g.setAttribute('paint', new THREE.BufferAttribute(h.paint, 4, true).setUsage(THREE.DynamicDrawUsage)); if (side) put('side', side, 1); if (wall) put('wall', wall, 1);
     g.setIndex(new THREE.BufferAttribute(tri, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2000); return h;
   }
   // the two hemispheres, before their keyframes: { nL, tri, curv, wall, links }
@@ -104,10 +104,50 @@ export class Viewer {
   }
   get pair() { return this.active === 'free' && !!this.cords; }
 
+  // ---------- maps on the cortex, and pointing at it ----------
+  // { skull: Uint8Array(4 per vertex, colour and strength), pair: the same for the hemispheres }, or null for none
+  setPaint(maps) {
+    for (const [k, h] of [['skull', this.sheets.skull], ['pair', this.sheets.free]]) { if (!h) continue; if (maps && maps[k]) h.paint.set(maps[k]); else h.paint.fill(0); h.geo.attributes.paint.needsUpdate = true; }
+    if (this.noVessels !== !!maps) { this.noVessels = !!maps; this.setShade(this.shade); } this.dirty = true;
+  }
+  get surface() { return this.sh && this.sh.side ? 'pair' : 'skull'; }
+  // where a vertex is right now: soft tissue hangs and swings, and a hemisphere can be swung aside
+  _where(i, out, still) {
+    const p = this.pos, o = 3 * i, J = this.jiggle; out.set(p[o], p[o + 1], p[o + 2]);
+    if (!still && J.u.uJOn.value && this.jig[2 * i] > 0.5) out.add(J.carry(Math.round(this.jig[2 * i]) - 1, [p[o], p[o + 1], p[o + 2]], Math.max(0.01, this.jig[2 * i + 1]), this._wv || (this._wv = new THREE.Vector3())));
+    if (this.sh.side) out.applyMatrix4(J.u.uHemi.value[this.sh.side[i] - 1]); return out;
+  }
+  // the vertex under a point on the screen, or -1. quick: do not ask whether bone is in the way
+  pick(cx, cy, quick) {
+    if (!this.brain) return -1; const r = this.canvas.getBoundingClientRect(), C = this.camera; C.updateMatrixWorld();
+    const base = new THREE.Matrix4().multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse), p = this.pos, n = this.nrm, side = this.sh.side, eye = C.position, H = this.jiggle.u.uHemi.value, Ms = side ? H.map(h => base.clone().multiply(h).elements) : [base.elements], Es = side ? H.map(h => eye.clone().applyMatrix4(h.clone().invert())) : [eye];
+    // on the mesh at rest: the front-most vertex within `px` pixels
+    const near = (X, Y, px) => {
+      const rx = px / r.width * 2, ry = px / r.height * 2; let best = -1, bd = 1e9;
+      for (let i = 0, o = 0; i < this.nV; i++, o += 3) {
+        const k = side ? side[i] - 1 : 0, m = Ms[k], x = p[o], y = p[o + 1], z = p[o + 2], w = m[3] * x + m[7] * y + m[11] * z + m[15], a = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w - X) / rx, b = ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w - Y) / ry, d2 = a * a + b * b; if (d2 > 1) continue;
+        const E = Es[k]; if (n[o] * (E.x - x) + n[o + 1] * (E.y - y) + n[o + 2] * (E.z - z) <= 0) continue; const d = w + 7 * d2 * (px / 9) ** 2; if (d < bd) { bd = d; best = i; }
+      } return best;
+    };
+    const X = (cx - r.left) / r.width * 2 - 1, Y = 1 - (cy - r.top) / r.height * 2, at = new THREE.Vector3(), rest = new THREE.Vector3(); let best = near(X, Y, 9);
+    // the tissue has moved from where the mesh has it: look where the spot under the pointer would be at rest
+    if (this.jiggle.u.uJOn.value) {
+      let i = best < 0 ? near(X, Y, 70) : best, dx = 0, dy = 0; for (let q = 0; q < 4 && i >= 0; q++) { this._where(i, at).project(C); this._where(i, rest, true).project(C); const u = at.x - rest.x, v = at.y - rest.y; if (q && Math.hypot((u - dx) * r.width, (v - dy) * r.height) < 1.5) break; dx = u; dy = v; const j = near(X - dx, Y - dy, 9); if (j < 0) { best = q ? best : -1; break; } best = i = j; }
+      if (best >= 0) { this._where(best, at).project(C); if (Math.hypot((at.x - X) * r.width, (at.y - Y) * r.height) / 2 > 22) best = -1; }
+    }
+    // nothing counts that is behind bone
+    if (best >= 0 && !quick && this.skull.visible && this.skullMode !== 'glass') { const v = this._where(best, new THREE.Vector3()), ray = new THREE.Raycaster(eye.clone(), v.clone().sub(eye).normalize(), 1, v.distanceTo(eye) - 2.5), cut = this.skullMode === 'cut' ? this.skullMat.uniforms.uCutDepth.value : 1e9, back = new THREE.Vector3(0, 0, 1).applyQuaternion(C.quaternion); if (ray.intersectObject(this.skull).some(h => h.point.dot(back) < cut)) return -1; }
+    return best;
+  }
+  setMarker(i) { if (!this.mark) { this.mark = new THREE.Group(); const ball = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffffff })), rim = new THREE.Mesh(new THREE.SphereGeometry(2.5, 20, 14), new THREE.MeshBasicMaterial({ color: 0x0b0c0e, side: THREE.BackSide })); this.mark.add(ball, rim); this.scene.add(this.mark); } this.markAt = i; this.markOn = i >= 0 ? this.surface : null; this._mark(); this.dirty = true; }
+  _mark() { if (!this.mark) return; const on = this.markOn && this.markOn === this.surface && this.markAt < this.nV; this.mark.visible = !!on; if (on) { const v = this._where(this.markAt, this.mark.position), n = new THREE.Vector3(this.nrm[3 * this.markAt], this.nrm[3 * this.markAt + 1], this.nrm[3 * this.markAt + 2]); if (this.sh.side) n.transformDirection(this.jiggle.u.uHemi.value[this.sh.side[this.markAt] - 1]); v.addScaledVector(n, 1.2); } }
+  // turn until that vertex faces you
+  face(i) { if (!this.brain || i < 0) return; const n = new THREE.Vector3(this.nrm[3 * i], this.nrm[3 * i + 1], this.nrm[3 * i + 2]), v = this._where(i, new THREE.Vector3()).sub(this.controls.target).normalize(); if (this.sh.side) n.transformDirection(this.jiggle.u.uHemi.value[this.sh.side[i] - 1]); this.userMoved = false; this._turnTo = n.multiplyScalar(0.75).addScaledVector(v, 0.45).normalize(); if (Math.abs(this._turnTo.z) > 0.96) this._turnTo.y += 0.25; this._turnTo.normalize(); this.dirty = true; }
+
   // ---------- pulling the hemispheres apart ----------
   // a: 0 together, 1 as far as they go. They part along the fissure, then swing open like a book toward whoever is looking.
   setApart(a) {
-    a = Math.max(0, Math.min(1, a)); if (!this.apart && a > 0) this._opens = null; this.apart = a; this._part(); this.dirty = true;
+    a = Math.max(0, Math.min(1, a)); if (!this.apart && a > 0) this._opens = null; this.apart = a; this._part(); this._mark(); this.dirty = true;
   }
   _part() {
     const J = this.jiggle, H = J.u.uHemi.value, a = this.pair && !(this.puppet && this.puppet.over) ? this.apart : 0; J.apart = a;
@@ -205,7 +245,7 @@ export class Viewer {
     R.render(this.scene, cam);
   }
 
-  setInsets(top, bottom) { this.insetTop = top; this.insetBottom = bottom; this.resize(); }
+  setInsets(top, bottom, right = 0, left = 0) { this.insetTop = top; this.insetBottom = bottom; this.insetRight = right; this.insetLeft = left; this.resize(); }
 
   resize() {
     const p = this.canvas.parentElement, w = p.clientWidth, h = p.clientHeight;
@@ -214,8 +254,9 @@ export class Viewer {
     this.camera.aspect = w / h;
     // keep the subject centred in the space the top bar and the dock leave free
     const top = this.insetTop || 0, bottom = this.insetBottom || 0;
-    this.camera.setViewOffset(w, h, 0, this.puppet && this.puppet.over ? 0 : (bottom - top) / 2, w, h);
-    this.freeH = Math.max(120, h - top - bottom); this.fullH = h;
+    const over = this.puppet && this.puppet.over, right = over ? 0 : this.insetRight || 0, left = over ? 0 : this.insetLeft || 0;
+    this.camera.setViewOffset(w, h, (right - left) / 2, over ? 0 : (bottom - top) / 2, w, h);
+    this.freeH = Math.max(120, h - top - bottom); this.fullH = h; this.freeW = Math.max(160, w - right - left) / w;
     this.camera.updateProjectionMatrix();
     this.dirty = true;
   }
@@ -258,9 +299,9 @@ export class Viewer {
     sg.computeVertexNormals();
     this.skullMat = new THREE.ShaderMaterial({
       vertexShader: SH.SKULL_VS, fragmentShader: SH.SKULL_FS, side: THREE.DoubleSide,
-      uniforms: { ...this.u, uBone: { value: new THREE.Color(0xe6d8bd) }, uGlass: { value: 1 }, uCut: { value: 0 }, uCutDepth: { value: this.skullR * 0.32 }, uBlood: { value: 0 }, uExit: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uExits: { value: 0 } },
+      uniforms: { ...this.u, uBone: { value: new THREE.Color(0xe6d8bd) }, uGlass: { value: 1 }, uCut: { value: 0 }, uCutDepth: { value: this.skullR * 0.32 }, uBlood: { value: 0 }, uExit: { value: Array.from({ length: 10 }, () => new THREE.Vector4()) }, uExits: { value: 0 } },
     });
-    (head.exitsAt || []).slice(0, 8).forEach((x, i) => { this.skullMat.uniforms.uExit.value[i].set(x.at[0] - c[0], x.at[1] - c[1], x.at[2] - c[2], EXIT_R[x.name] || 12); this.skullMat.uniforms.uExits.value = i + 1; });
+    (head.exitsAt || []).slice(0, 10).forEach((x, i) => { this.skullMat.uniforms.uExit.value[i].set(x.at[0] - c[0], x.at[1] - c[1], x.at[2] - c[2], EXIT_R[x.name] || 12); this.skullMat.uniforms.uExits.value = i + 1; });
     this.skull = new THREE.Mesh(sg, this.skullMat); this.skull.renderOrder = 2;
     this.scene.add(this.skull);
     this.setSkullMode(this.skullMode);
@@ -316,11 +357,13 @@ export class Viewer {
   _wantDist() {
     if (this._ext) {
       // wide and flat when pulled apart: what matters is its width across the screen and its height up it
-      const [x, y, z] = this._ext.box, tv = Math.tan(this.camera.fov * Math.PI / 360), th = tv * this.camera.aspect;
-      return 1.13 * Math.max(Math.max(x, y) / th, Math.max(z, 0.8 * y) / (tv * (this.freeH || 1) / (this.fullH || 1))) + 0.62 * Math.min(x, y);
+      const [x, y, z] = this._ext.box, tv = Math.tan(this.camera.fov * Math.PI / 360), th = tv * this.camera.aspect * (this.freeW || 1);
+      // (seen from above or below, its height up the screen is the brain's whole length)
+      const long = (0.8 + 0.27 * this.dir.z * this.dir.z) * y;
+      return 1.13 * Math.max(Math.max(x, y) / th, Math.max(z, long) / (tv * (this.freeH || 1) / (this.fullH || 1))) + 0.62 * Math.min(x, y);
     }
     const r = (this._lerp('half', this.t) || this.skullR || 120) * 0.80;
-    const vf0 = this.camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf0 / 2) * this.camera.aspect);
+    const vf0 = this.camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf0 / 2) * this.camera.aspect * (this.freeW || 1));
     const vf = 2 * Math.atan(Math.tan(vf0 / 2) * (this.freeH || 1) / (this.fullH || 1));
     return r / Math.sin(Math.min(vf, hf) / 2) * 0.9;
   }
@@ -375,7 +418,7 @@ export class Viewer {
     if (this.ves) this.vessels.geometry.setDrawRange(0, this.active === 'skull' || this.sh.side ? Infinity : this.ves.own);
     if (this.ves && this.vessels.visible) { layVessels(this.ves, p, this.nrm, this.thin, this.eyes.map(m => m.userData)); this._vesselJiggle(); const v = this.vessels.geometry.attributes; v.position.needsUpdate = v.normal.needsUpdate = v.thin.needsUpdate = true; }
     if (this.skullMat) this.skullMat.uniforms.uBlood.value = Math.min(1, 0.12 + 1.15 * Math.sqrt(this.t));
-    const g = this.brain.geometry;
+    this._mark(); const g = this.brain.geometry;
     g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; g.attributes.thin.needsUpdate = true;
     this.dirty = true;
   }
@@ -544,7 +587,7 @@ export class Viewer {
   setShade(mode) {
     const before = this.shade; this.shade = mode === 'map' ? 'map' : 'natural'; if (this.shade !== before && this.head) this.setT(this.t);
     this.u.uGore.value = this.shade === 'map' ? 0 : 1;
-    if (this.vessels) { const on = this.shade !== 'map', was = this.vessels.visible; this.vessels.visible = on; if (on && !was) this.setT(this.t); }
+    if (this.vessels) { const on = this.shade !== 'map' && !this.noVessels, was = this.vessels.visible; this.vessels.visible = on; if (on && !was) this.setT(this.t); }
     if (!this.brainMat) return;
     const u = this.brainMat.uniforms;
     if (this.shade === 'map') { u.uGyr.value.set(0xc9c4bf); u.uSulc.value.set(0x5b5653); } else { u.uGyr.value.set(0xd3a094); u.uSulc.value.set(0xab6b62); }
@@ -587,7 +630,7 @@ export class Viewer {
       turned = this.controls.update();
     }
     const wob = this.head ? this.jiggle.step(pup && this._sim ? this._sim : this._view().copy(this.camera.quaternion).invert(), dt, shove) : false;
-    if (wob || pup) this._rideEyes();
+    if (wob || pup) this._rideEyes(); if (wob && this.markOn) this._mark();
     if (this.pair && this._parted !== (this.puppet && this.puppet.over ? 0 : this.apart)) this._part();
     let twang = false; if (this.pair) twang = this._stepCords(dt, wob, pup, turned);
     const moved = turned || this.dirty || wob || twang;

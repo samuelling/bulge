@@ -13,6 +13,9 @@ stretch like balloons and push the eyeballs out ahead of them.
 
 Choose **No skull** and the same cortex inflates with nothing in its way, FreeSurfer-style.
 
+**fMRI lab** paints functional scans on all of these surfaces: motion correction, alignment, GLM and contrasts,
+population receptive fields, seed correlation, all in the tab. See [below](#the-fmri-lab).
+
 The demo runs on an open, named scan (see [`demo/`](demo/README.md)). **Use your T1** runs the
 whole pipeline on any whole-head T1 (`.nii`, `.nii.gz`, FreeSurfer `.mgz`) inside the browser
 tab; the scan is never uploaded.
@@ -41,7 +44,9 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
    size and the spine and airway below it are removed.
    If the eyes cannot be found, the sockets go where they sit on other heads, scaled to the
    braincase. If there is no face there at all (a defaced scan) the eyeballs are left out and the
-   whole torn front bleeds. The workshop can also tear the face off an intact scan.
+   whole torn front bleeds. The workshop can also tear the face off an intact scan, and cut two holes at the back,
+   one behind each occipital pole ("Holes at the back"), which no skull has. The lab's demo head has them, so that its
+   visual cortex can come out.
 5. **Cortex** (`surface.js`, `topo.js`, `mc.js`). The grey-matter/CSF boundary, grown from one
    voxel by adding only topologically simple points, so the surface has the topology of a
    sphere (Euler characteristic 2) and can unfold without tearing. Marching cubes, then a
@@ -59,6 +64,8 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
 
    Each exit's bulge is tracked and steered toward a fair share of the area, bulges press on
    each other where they meet, and the eyeballs are rigid balls that the orbit bulges push out.
+   Holes at the back lie across the stream of cortex that runs down to the foramen magnum, and would be ridden over
+   and left again. Their bulges are fed evenly from all round the rim instead, so what sat behind the hole stays at the tip.
 
    The bulges are only allowed to grow while the surface as a whole is smaller than its folded
    area, so this part ends (the mark on the slider) with the surface back at 100% of that area.
@@ -118,7 +125,61 @@ Everything is plain JavaScript in `js/core/`, and the same code runs in a browse
     person's own mouth height and lip gap, and its lighting to the brightness of their face.
     The camera stops with the button and whenever the page is hidden; no frame leaves the tab.
 
-## What it is not
+## The fMRI lab
+
+Four steps (data, line up, model, results), or everything at once in the workshop. The arithmetic is in `js/fmri/`, runs in
+the same worker as the inflation and in node, and uses no libraries. The panel is `js/lab.js` with `js/lab/`.
+
+**Data.** NIfTI runs, BIDS event tables (`onset`, `duration`, `trial_type`; csv and FSL's three columns work too), JSON
+sidecars for the repetition and slice times, and for receptive fields either pictures of the screen (`.npy` or NIfTI, one per
+volume) or a recipe for wedges, rings and bars. BIDS names find each other. Runs are lined up with the T1 that was
+inflated, so that has to be loaded in the same visit; a saved `.bulge` holds surfaces but no scan.
+
+**Line up** (`align.js`, `prep.js`). Every volume is registered to the first run's average (six parameters, cubic
+resampling once at the end, slice times if the sidecar has them). That average is registered to the T1 by normalised
+mutual information and then by the contrast across the grey/white boundary. The page shows the result as a picture.
+
+**Onto the cortex** (`surfmap.js`). A vertex reads the signal at three depths, 0.6 to 2.2 mm below the grey/fluid surface.
+Only voxels some vertex reads are analysed. Both surfaces, in the skull and without, are sampled from their folded shape.
+
+**GLM** (`design.js`, `glm.js`, `stats.js`). Oversampled boxcars convolved with SPM's or Glover's response, optionally with
+time and width derivatives, or a free value per delay (FIR); cosine drifts; 6, 12 or 24 motion columns; a column per jump of the
+head; AR(1) noise per voxel. Runs are combined as fixed effects. t and F contrasts, thresholds by p, false discovery rate or
+Bonferroni over the cortex.
+
+**Receptive fields** (`prf.js`). One round Gaussian window per voxel, after Dumoulin and Wandell (2008), with an optional exponent for
+compressive summation. The experiment is folded into small matrices first, so trying a window costs next to nothing: 2,000 windows on a
+grid, then Levenberg-Marquardt, about a millisecond a voxel. Maps of direction, distance, size, fit, and of which way
+round the view is mirrored (its sign flips at each border between early areas).
+
+**Correlation.** Touch a point and see what rises and falls with it, live.
+
+**The film.** Any run played back on the cortex. A stimulus that goes round is averaged over its rounds.
+
+Maps leave as NIfTI (functional grid), CSV (vertices, or one spot's time course) and PNG.
+
+### How it was checked
+
+- Against nilearn 0.14.1 on 46,212 voxels and three response models: the same t to four decimals.
+- p-values against SciPy, into the far tail.
+- Known head motions put into a scan come back to within 0.1 mm. The alignment reaches the same place to 0.03 mm from a start 30 mm and
+  12 degrees off.
+- Receptive fields made up and buried in noise come back with a median error of 0.2 degrees.
+- Against the demo dataset's own published results, made with other software from the same runs: each of the eleven regions the
+  authors isolated by hand (face, place, body, object and early visual areas) sits between the 98th and 99.9th percentile of the matching contrast here, and
+  receptive field angles differ from their angle maps by a median of 8 degrees over 876 voxels.
+- The whole path from raw T1, runs and event files, in the browser, puts the face areas in the same place as the prepared demo.
+
+### What it is not
+
+- One person at a time. No standard space, no atlas, no group analysis.
+- No distortion correction: near the sinuses and ears the functional images are bent and dim, and stay so.
+- Blurring is done among cortex voxels in the volume, so it can leak across a narrow sulcus.
+- Hiding small patches tidies the picture. It is not cluster-level inference.
+- Receptive fields have no surround and no noise ceiling, and those centred beyond the edge of the screen are guesses.
+- Correlation gets motion, drift and (if asked) the task and the average signal taken out, and nothing for heartbeat or breathing.
+
+## What the brain is not
 
 - Not a FreeSurfer-grade surface. It is a threshold surface with a topology fix, at the grey-matter/CSF boundary and
   not at the white matter. In the skull, both hemispheres, cerebellum and brainstem are one piece. With no skull the
@@ -142,14 +203,16 @@ It is a static site: serve the folder (`python3 -m http.server`) and open it.
 
     node tools/precompute.mjs <t1> <out.bulge> [key=value ...]   # build bundles offline
     node tools/check.mjs <t1>                                     # quick end-to-end check
+    node tools/fmri-demo.mjs ...                                  # the lab's demo data, see demo/README.md
 
 Any dial from the workshop can be passed as `key=value`. A `.bulge` file can be opened from
 the same picker as a T1, and saved from the About panel.
 
 URL parameters: `t` (0 to 1), `skull` (`glass`, `bone`, `cut`, `off`), `view` (`three`,
-`front`, `left`, `below`), `shade` (`natural`, `map`), `play=1`, `jiggle` (0 to 2.5, 1 is normal), `cam=1` (start
+`front`, `back`, `left`, `below`), `shade` (`natural`, `map`), `play=1`, `jiggle` (0 to 2.5, 1 is normal), `cam=1` (start
 the webcam), `over=1` (start it "on my head"), `tear`
-(0 to 1, how much skin is gone; it follows the slider otherwise).
+(0 to 1, how much skin is gone; it follows the slider otherwise), `lab` (`prf`, `glm`, or a step from 1 to 4: straight
+to the fMRI lab).
 
 Vendored under `vendor/`: three.js (MIT), and in `vendor/face/` MediaPipe tasks-vision 1.5.0 with its
 face landmarker model (Apache-2.0).
