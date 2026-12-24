@@ -172,6 +172,17 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 
 .camTear input[type=range]::-webkit-slider-runnable-track { height: 5px; background: var(--line); }
 .camTear input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
 .camTear input[type=range]::-moz-range-thumb { width: 20px; height: 20px; }
+/* on a phone or tablet, and in the app: one row of buttons. The picture of you hangs under it only while it is needed (js/main.js) */
+.camBox.slim { top: calc(57px + env(safe-area-inset-top)); width: 296px; padding: 5px; gap: 6px; border-radius: 13px; flex-flow: row wrap; align-items: center; }
+.camBox.slim .seg { flex: 1 0 auto; } .camBox.slim .seg button { padding: 7px 11px; font-size: 12px; white-space: nowrap; } .camBox.slim .camRow button { padding: 7px 11px; }
+.camBox.slim .camTear { order: 1; flex: 1 0 100%; flex-direction: row; align-items: center; gap: 12px; padding: 0 4px 0 7px; white-space: nowrap; } .camBox.slim .camTear input { flex: 1; min-width: 0; }
+.camBox.slim > .bar { position: absolute; left: 10px; right: 10px; bottom: -9px; }
+.camBox.slim .camPic { position: absolute; right: 0; top: calc(100% + 14px); width: 132px; border: 1px solid var(--line); transition: opacity .6s ease, visibility 0s; } .camBox.slim .camPic p { font-size: 12px; }
+.camBox.slim.settled .camPic { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .6s ease, visibility 0s .6s; }
+.camBox.slim.wearing .camPic video { display: none; } .camBox.slim.wearing .camPic::before { padding-top: 0; }   /* you are the background already */
+@media (max-width: 599px) { .camBox.slim { left: 10px; right: 10px; width: auto; } .camSlim .labKey { top: calc(110px + env(safe-area-inset-top)); } }
+@media (max-width: 599px) and (max-height: 700px) { .camSlim .readouts { display: none; } }
+@media (max-width: 345px) { .camBox.slim .seg button, .camBox.slim .camRow button { padding: 7px 8px; font-size: 11.5px; } }
 @media (max-width: 380px) { .top { gap: 6px; padding-left: 11px; padding-right: 9px; } .mark { font-size: 16px; letter-spacing: .06em; } .camBtn .blob { padding: 8px 9px; font-size: 13px; } .camBtn svg { width: 17px; height: 17px; } .top .pill { padding: 8px 9px !important; font-size: 12px !important; } }
 
 /* a MEGAzine production: the same mark as on FlowScape, in the bottom left corner. On a narrow screen the corner is a line of its own

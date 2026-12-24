@@ -211,19 +211,24 @@ function applyParams() {
 }
 
 // ---------- your face drives the skull ----------
-const cam = new FaceRig($('camVid'), $('cam'), (msg, f) => { $('camMsg').textContent = msg || ''; $('camBarBox').hidden = f === undefined || f >= 1; if (f !== undefined) $('camBar').style.width = (f * 100).toFixed(0) + '%'; });
+const cam = new FaceRig($('camVid'), $('cam'), (msg, f) => { $('camMsg').textContent = msg || ''; $('camBarBox').hidden = f === undefined || f >= 1; if (f !== undefined) $('camBar').style.width = (f * 100).toFixed(0) + '%';
+  // once it has your face, the picture of you has done its work: where it would be in the way (.slim) it fades, and comes back if you stay out of sight
+  clearTimeout(camTimer); const c = $('camBox').classList; if (!msg !== c.contains('settled')) camTimer = setTimeout(() => c.toggle('settled', !msg), msg ? 1200 : 1400); });
+let camTimer = 0;
+// on a phone or tablet, and in the app, the camera gets a slim row of buttons instead of a box: the skull is the main event
+function camLook() { const slim = camWanted && (APP || matchMedia('(max-width: 759px), (hover: none)').matches); $('camBox').classList.toggle('slim', slim); document.body.classList.toggle('camSlim', slim); measure(); }
 window.cam = cam; let camWanted = false, camFolded = false, camRefused = false;
 $('camMsg').addEventListener('click', () => { if (APP && camRefused) settings(); });
-function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; $('camTear').hidden = !cam.over; showApart(); }
+function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; $('camTear').hidden = !cam.over; $('camBox').classList.toggle('wearing', cam.over); showApart(); }
 // how much skin is gone follows the inflation until this is touched
 $('tear').addEventListener('input', (e) => { viewer.tear = e.target.value / 100; });
 async function startCam() {
   // on a phone the lab's panel would sit where your face goes
   if (!camWanted && lab.on && under() && !document.body.classList.contains('labFolded')) { lab.fold(true); camFolded = true; }
-  camWanted = true; awake('camera', true); $('camBox').hidden = $('viewSeg').hidden = false; $('btnCam').classList.add('on'); $('btnCam').setAttribute('aria-pressed', 'true');
+  camWanted = true; awake('camera', true); $('camBox').classList.remove('settled'); $('camBox').hidden = $('viewSeg').hidden = false; camLook(); $('btnCam').classList.add('on'); $('btnCam').setAttribute('aria-pressed', 'true');
   try { await cam.start(); if (camWanted && cam.on) { viewer.setPuppet(cam.p); $('viewSeg').hidden = true; showOver(); } } catch (e) { camWanted = false; awake('camera', false); camRefused = e.name === 'NotAllowedError'; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
 }
-function stopCam() { if (camFolded && lab.on) lab.fold(false); camFolded = false; camWanted = false; awake('camera', false); cam.stop(); viewer.setPuppet(null); showOver(); $('camBox').hidden = true; $('viewSeg').hidden = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
+function stopCam() { if (camFolded && lab.on) lab.fold(false); camFolded = false; camWanted = false; awake('camera', false); cam.stop(); viewer.setPuppet(null); showOver(); $('camBox').hidden = true; camLook(); $('viewSeg').hidden = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
 $('btnCam').addEventListener('click', () => (camWanted ? stopCam() : startCam()));
 $('camStop').addEventListener('click', stopCam);
 $('camCentre').addEventListener('click', () => cam.recentre());
@@ -469,9 +474,9 @@ const lab = new Lab({ viewer, S, $, worker: getWorker, fetchWithProgress, loadBu
     try { const buf = await fetchWithProgress(DEMO.bundle, () => {}); if (S.head !== head || lab.on) return setWho(); await loadBundleBuffer(buf, DEMO.label, DEMO.sub); S.source = 'demo'; facing = 'face'; showFace(); setApart(0); viewer.resetView(); await setSkull(S.skull); setT(0.4); } catch (e) { console.error(e); setWho(); }
   } });
 window.lab = lab;
-function measure() { fitEnds(); const p = lab.space(); viewer.setInsets(document.querySelector('.top').offsetHeight, $('dock').offsetHeight * 0.82 + p.bottom, p.right, p.left); }
-new ResizeObserver(measure).observe($('dock'));
-window.addEventListener('resize', measure);
+function measure() { fitEnds(); const p = lab.space(), row = document.body.classList.contains('camSlim') && innerWidth < 600 ? $('camBox').offsetHeight + 4 : 0; viewer.setInsets(document.querySelector('.top').offsetHeight + row, $('dock').offsetHeight * 0.82 + p.bottom, p.right, p.left); }
+{ const o = new ResizeObserver(measure); o.observe($('dock')); o.observe($('camBox')); }
+window.addEventListener('resize', () => { camLook(); });
 measure();
 
 // the MEGAzine mark takes its bow after 30 seconds of use: seconds in which it was on the screen, with the page in view and a head to look
