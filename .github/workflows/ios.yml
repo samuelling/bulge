@@ -11,15 +11,15 @@ concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
 
 jobs:
   walk:
-    runs-on: macos-26
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { who: iphone, sim: "'iPhone 18 Pro Max' 'iPhone 17 Pro Max' 'iPhone 16 Pro Max'" }
-          - { who: ipad, sim: "'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch (M4)' 'iPad Pro 13-inch'" }
-          - { who: small, sim: "'iPhone SE (3rd generation)' 'iPhone 17e' 'iPhone 16e' 'iPhone 17'" }
+          - { who: iphone, mac: macos-26, sim: "'iPhone 18 Pro Max' 'iPhone 17 Pro Max' 'iPhone 16 Pro Max'" }
+          - { who: ipad, mac: macos-26, sim: "'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch (M4)' 'iPad Pro 13-inch'" }
+          - { who: small, mac: macos-15, sim: "'iPhone SE (3rd generation)' 'iPhone 17e' 'iPhone 16e' 'iPhone 17'" }
     steps:
       - uses: actions/checkout@v4
       - name: Pick Xcode
