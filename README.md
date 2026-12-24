@@ -257,6 +257,9 @@ It is a static site: serve the folder (`python3 -m http.server`) and open it.
     node tools/precompute.mjs <t1> <out.bulge> [key=value ...]   # build bundles offline
     node tools/check.mjs <t1>                                     # quick end-to-end check
     node tools/fmri-demo.mjs ...                                  # the lab's demo data, see demo/README.md
+    node tools/stamp.mjs                                          # after changing js/, css/ or vendor/, before publishing
+
+The last one gives every script an address that changes with its contents, so that nobody gets half of an update.
 
 Any dial from the workshop can be passed as `key=value`. A `.bulge` file can be opened from
 the same picker as a T1, and saved from the About panel.

@@ -7,9 +7,48 @@
 <meta name="description" content="Inflate a brain without taking it out of its skull first. It leaves through the eye sockets, and takes the eyes with it.">
 <meta name="theme-color" content="#0b0c0e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='14' r='11' fill='%23e9dfc8'/%3E%3Ccircle cx='16' cy='25' r='6' fill='%23ff8f9c'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=12">
-<link rel="stylesheet" href="css/lab.css?v=6">
-<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<link rel="stylesheet" href="css/style.css?v=a5d95453">
+<link rel="stylesheet" href="css/lab.css?v=018675b9">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.min.js?v=08fd7545",
+  "./js/app.js": "./js/app.js?v=99cc7c34",
+  "./js/cords.js": "./js/cords.js?v=ec28ea45",
+  "./js/core/bias.js": "./js/core/bias.js?v=2cfab60a",
+  "./js/core/hemi.js": "./js/core/hemi.js?v=c5813a4b",
+  "./js/core/inflate.js": "./js/core/inflate.js?v=2fbf5a39",
+  "./js/core/mc-tables.js": "./js/core/mc-tables.js?v=02b45e88",
+  "./js/core/mc.js": "./js/core/mc.js?v=04e40448",
+  "./js/core/mesh.js": "./js/core/mesh.js?v=83cbea0b",
+  "./js/core/nifti.js": "./js/core/nifti.js?v=88069ac7",
+  "./js/core/pack.js": "./js/core/pack.js?v=a7872d89",
+  "./js/core/pipeline.js": "./js/core/pipeline.js?v=daa9f557",
+  "./js/core/segment.js": "./js/core/segment.js?v=c411bef0",
+  "./js/core/surface.js": "./js/core/surface.js?v=0139fe1b",
+  "./js/core/topo.js": "./js/core/topo.js?v=d3784d1c",
+  "./js/core/volume.js": "./js/core/volume.js?v=63bb8fae",
+  "./js/face.js": "./js/face.js?v=40432b9e",
+  "./js/fmri/defaults.js": "./js/fmri/defaults.js?v=d0924c50",
+  "./js/fmri/design.js": "./js/fmri/design.js?v=d4508604",
+  "./js/fmri/mat.js": "./js/fmri/mat.js?v=5e8aa6eb",
+  "./js/fmri/prf.js": "./js/fmri/prf.js?v=226d86a9",
+  "./js/fmri/stats.js": "./js/fmri/stats.js?v=0d5d6aef",
+  "./js/fmri/surfmap.js": "./js/fmri/surfmap.js?v=6da87aaa",
+  "./js/jaw.js": "./js/jaw.js?v=69c3d698",
+  "./js/jiggle.js": "./js/jiggle.js?v=4c5b9842",
+  "./js/lab.js": "./js/lab.js?v=c1f715e8",
+  "./js/lab/charts.js": "./js/lab/charts.js?v=86691716",
+  "./js/lab/files.js": "./js/lab/files.js?v=f2caf4a1",
+  "./js/lab/maps.js": "./js/lab/maps.js?v=b4c8c7b3",
+  "./js/lab/tour.js": "./js/lab/tour.js?v=1fd03334",
+  "./js/shaders.js": "./js/shaders.js?v=c3a33182",
+  "./js/skin.js": "./js/skin.js?v=afc9289e",
+  "./js/vessels.js": "./js/vessels.js?v=e794fc18",
+  "./js/viewer.js": "./js/viewer.js?v=c9689697",
+  "./vendor/OrbitControls.js": "./vendor/OrbitControls.js?v=80efaade",
+  "./vendor/face/canonical.js": "./vendor/face/canonical.js?v=68b7680c"
+} }
+</script>
 </head>
 <body>
 <div id="stage"><canvas id="cam" hidden></canvas><canvas id="gl" aria-label="3D view of a brain inside its skull"></canvas></div>
@@ -182,6 +221,6 @@
   </div>
 </div>
 
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=7e7d94f1"></script>
 </body>
 </html>
