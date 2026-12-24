@@ -34,7 +34,7 @@ export class FaceRig {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('no camera here'), { name: 'NotFoundError' });
       const [, stream] = await Promise.all([this._load(), navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } })]);
       if (!here()) { stream.getTracks().forEach(t => t.stop()); return; }
-      this.stream = stream; this.video.srcObject = stream; await this.video.play(); this._reset();
+      this.stream = stream; this.video.srcObject = stream; await this.video.play(); this._reset(); this.since = 0;
       this.say('Looking for your face');
       const loop = () => { if (!here()) return; requestAnimationFrame(loop); this._look(); }; loop();
     } catch (e) {
@@ -71,6 +71,10 @@ export class FaceRig {
     try { r = this.net.detectForVideo(from, now); }
     catch (e) { if (this.retried) throw e; this.retried = true; console.warn('tracker stumbled, using the CPU', e); this.net = null; this._remake().then(n => { this.net = n; }); return; }
     this.done = performance.now(); this.cost = this.done - now; this.take(r, now, v.videoWidth, v.videoHeight);
+    // some graphics chips run the tracker without complaint and never see a face: after five seconds of that the processor has a go, once
+    if (this.p.seen) this.ever = true; else if (!this.ever && !this.retried && now - (this.since || (this.since = now)) > 5000) {
+      this.retried = true; const old = this.net; this.net = null; this._remake().then(n => { this.net = n; old.close(); }, () => { this.net = old; });
+    }
     // the picture goes up together with the skull that belongs to it: the viewer calls this as it draws
     this.p.show = this.over ? () => this._paint(from) : null;
   }
