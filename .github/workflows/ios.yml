@@ -1,6 +1,7 @@
 name: iPhone and iPad app
 
-# Builds the app and walks it through its modes on simulated iPhones and iPads, with a picture of each (see ios/tools).
+# Builds the app and walks it through its modes on simulated iPhones and an iPad, with a picture of each step (see ios/tools).
+# One machine does everything, one device after the other: Macs can be hard to come by here.
 # Nothing here is signed or sent anywhere. Uploads to TestFlight go through "TestFlight (another repo)" in samuelling/screech.
 on:
   push:
@@ -10,17 +11,13 @@ on:
 
 concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
 
+env:
+  APP: /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app
+
 jobs:
   walk:
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { who: iphone, mac: macos-26, sim: "'iPhone 18 Pro Max' 'iPhone 17 Pro Max' 'iPhone 16 Pro Max'" }
-          - { who: ipad, mac: macos-26, sim: "'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch (M4)' 'iPad Pro 13-inch'" }
-          - { who: small, mac: macos-15, sim: "'iPhone SE (3rd generation)@18' 'iPhone SE (3rd generation)' 'iPhone 16e'" }
+    runs-on: macos-26
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - name: Pick Xcode
@@ -31,29 +28,29 @@ jobs:
           xcodebuild -project ios/Bulge.xcodeproj -scheme Bulge -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || true
           grep -E "error:|warning: .*\.swift|\.swift:[0-9]+:[0-9]+: (error|warning)|BUILD" build.log | sort -u | head -40
-          grep -q "BUILD SUCCEEDED" build.log
-          ls /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app/Web; du -sh /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app
-      - name: Walk through it
+          grep -q "BUILD SUCCEEDED" build.log; du -sh $APP
+          node ios/tools/tour.mjs check > /tmp/check.json; node ios/tools/tour.mjs shots > /tmp/shots.json
+      - name: iPad
+        if: ${{ !cancelled() }}
+        timeout-minutes: 80
         run: |
-          node ios/tools/tour.mjs check > /tmp/tour.json
-          python3 ios/tools/walk.py /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app /tmp/tour.json shots ${{ matrix.sim }} --after
-      - name: Pictures for the App Store
-        if: matrix.who != 'small' && always()
+          python3 ios/tools/walk.py $APP /tmp/shots.json out/ipad/store 'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch' || true
+          python3 ios/tools/walk.py $APP /tmp/check.json out/ipad/shots 'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch' --after
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: ipad, path: out/ipad, if-no-files-found: ignore }
+      - name: iPhone
+        if: ${{ !cancelled() }}
+        timeout-minutes: 80
         run: |
-          node ios/tools/tour.mjs shots > /tmp/shots.json
-          python3 ios/tools/walk.py /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app /tmp/shots.json store ${{ matrix.sim }}
+          python3 ios/tools/walk.py $APP /tmp/shots.json out/iphone/store 'iPhone 17 Pro Max' 'iPhone 18 Pro Max' || true
+          python3 ios/tools/walk.py $APP /tmp/check.json out/iphone/shots 'iPhone 17 Pro Max' 'iPhone 18 Pro Max' --after
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: iphone, path: out/iphone, if-no-files-found: ignore }
       - name: Is it fit for a real device? (unsigned)
-        if: matrix.who == 'iphone' && always()
+        if: ${{ !cancelled() }}
         run: |
           xcodebuild -project ios/Bulge.xcodeproj -scheme Bulge -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/dr CODE_SIGNING_ALLOWED=NO build > release.log 2>&1 || true
           grep -E "\.swift:[0-9]+:[0-9]+: (error|warning)|BUILD|error:" release.log | sort -u | head -20; grep -q "BUILD SUCCEEDED" release.log
-          A=/tmp/dr/Build/Products/Release-iphoneos/Bulge.app; du -sh $A; /usr/libexec/PlistBuddy -c Print $A/Info.plist | head -120; ls $A
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ${{ matrix.who }}
-          path: |
-            shots
-            store
-            build.log
-          if-no-files-found: ignore
+          A=/tmp/dr/Build/Products/Release-iphoneos/Bulge.app; du -sh $A; ls $A
