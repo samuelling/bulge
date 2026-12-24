@@ -64,6 +64,7 @@
 .runs b { grid-column: 1; font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; } .runs .ico { grid-column: 2; grid-row: 1; } .runs span { grid-column: 1 / -1; } .lab .runs input { width: 66px; margin: 0 2px; }
 .runs .ev { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; padding-right: 6px; } .runs .ev select { width: 100%; } .runs em { font-style: normal; color: var(--dim); }
 
+.lab .ctl > .wide + select { margin-top: 8px; }
 .lab select, .lab input[type=number], .lab input[type=text] { font: inherit; font-size: 12.5px; color: var(--ink); background: #1c1f23; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; max-width: 100%; }
 .lab input[type=number] { width: 74px; }
 .lab input[type=text] { width: 100%; }

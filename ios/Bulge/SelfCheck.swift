@@ -11,10 +11,11 @@ enum SelfCheck {
     addEventListener('error', e => window.__log.push('uncaught: ' + (e.message || (e.target && (e.target.src || e.target.href)) || e.type) + ' ' + (e.filename || '') + ':' + (e.lineno || '')), true);
     addEventListener('unhandledrejection', e => window.__log.push('promise: ' + String((e.reason && e.reason.stack) || e.reason).slice(0, 400)));
     """
+    static let wanted = UserDefaults.standard.bool(forKey: "BulgeTour")
     private static var begun = false
 
     static func begin(_ page: Page) {
-        guard UserDefaults.standard.bool(forKey: "BulgeTour"), !begun, let web = page.web else { return }
+        guard wanted, !begun, let web = page.web else { return }
         begun = true
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let steps = (try? JSONSerialization.jsonObject(with: Data(contentsOf: docs.appendingPathComponent("tour.json")))) as? [[String: Any]] ?? []
@@ -26,14 +27,19 @@ enum SelfCheck {
                 do { came = String(describing: try await web.callAsyncJavaScript((s["js"] as? String) ?? "", arguments: [:], in: nil, contentWorld: .page) ?? "") } catch { came = "FAILED \(error)" }
                 let took = -t.timeIntervalSinceNow; t = Date()
                 try? await Task.sleep(nanoseconds: UInt64((s["wait"] as? Double ?? 0.6) * 1e9))
+                _ = try? await web.callAsyncJavaScript(settle, arguments: [:], in: nil, contentWorld: .page)
+                let calm = -t.timeIntervalSinceNow
                 let log = (try? await web.callAsyncJavaScript("const l = window.__log; window.__log = []; return l", arguments: [:], in: nil, contentWorld: .page)) as? [String] ?? []
-                write(docs, ["n": n, "name": s["name"] ?? "", "came": came, "secs": took, "log": log])
+                write(docs, ["n": n, "name": s["name"] ?? "", "came": came, "secs": took, "calm": calm, "log": log])
                 let go = docs.appendingPathComponent("go-\(n)").path
-                for _ in 0 ..< 600 where !FileManager.default.fileExists(atPath: go) { try? await Task.sleep(nanoseconds: 100_000_000) }
+                for _ in 0 ..< 3000 where !FileManager.default.fileExists(atPath: go) { try? await Task.sleep(nanoseconds: 100_000_000) }
             }
             write(docs, ["n": -1, "name": "end"])
         }
     }
+
+    /// a few pictures drawn since
+    private static let settle = "if (window.viewer) viewer.dirty = true; let n = 0; await new Promise(r => { const f = () => (++n > 4 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); setTimeout(r, 20000); })"
 
     private static func write(_ docs: URL, _ what: [String: Any]) {
         guard let d = try? JSONSerialization.data(withJSONObject: what) else { return }

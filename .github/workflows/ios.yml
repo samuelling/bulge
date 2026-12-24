@@ -5,6 +5,7 @@ name: iPhone and iPad app
 on:
   push:
     branches: [ios]
+    paths-ignore: ["ios/listing.md"]
   workflow_dispatch:
 
 concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
@@ -12,14 +13,14 @@ concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   walk:
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
           - { who: iphone, mac: macos-26, sim: "'iPhone 18 Pro Max' 'iPhone 17 Pro Max' 'iPhone 16 Pro Max'" }
           - { who: ipad, mac: macos-26, sim: "'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch (M4)' 'iPad Pro 13-inch'" }
-          - { who: small, mac: macos-15, sim: "'iPhone SE (3rd generation)' 'iPhone 17e' 'iPhone 16e' 'iPhone 17'" }
+          - { who: small, mac: macos-15, sim: "'iPhone SE (3rd generation)@18' 'iPhone SE (3rd generation)' 'iPhone 16e'" }
     steps:
       - uses: actions/checkout@v4
       - name: Pick Xcode
@@ -35,7 +36,7 @@ jobs:
       - name: Walk through it
         run: |
           node ios/tools/tour.mjs check > /tmp/tour.json
-          python3 ios/tools/walk.py /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app /tmp/tour.json shots ${{ matrix.sim }}
+          python3 ios/tools/walk.py /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app /tmp/tour.json shots ${{ matrix.sim }} --after
       - name: Is it fit for a real device? (unsigned)
         if: matrix.who == 'iphone' && always()
         run: |

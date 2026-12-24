@@ -17,7 +17,7 @@ a { color: var(--hot); }
 #gl { width: 100%; height: 100%; display: block; touch-action: none; }
 
 .top { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 12px;
-  padding: calc(10px + env(safe-area-inset-top)) max(14px, var(--sr)) 10px max(14px, var(--sl)); pointer-events: none; }
+  padding: calc(10px + env(safe-area-inset-top)) max(14px, var(--sr)) 10px max(14px, var(--sl), var(--corner, 0px)); pointer-events: none; }   /* --corner: an iPad window's own buttons (ios/Bulge/Page.swift) */
 .top > * { pointer-events: auto; }
 .mark { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: .14em; display: flex; align-items: center; line-height: 1; user-select: none; }
 .mark button { display: flex; align-items: center; letter-spacing: inherit; padding: 6px 0; }
@@ -134,9 +134,10 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 
 #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(.9) saturate(.92) contrast(1.05); }
 #gl { position: relative; transition: opacity .15s; }
 .camBox { position: fixed; right: max(14px, var(--sr)); top: calc(62px + env(safe-area-inset-top)); width: 172px; padding: 8px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-.camPic { position: relative; display: grid; border-radius: 9px; overflow: hidden; background: #000; aspect-ratio: 16 / 10; min-height: min-content; }   /* (a long message makes it taller) */
+.camPic { position: relative; display: grid; border-radius: 9px; overflow: hidden; background: #000; }
+.camPic::before { content: ''; grid-area: 1 / 1; padding-top: 62.5%; }   /* 16 by 10, or taller when a message needs the room */
 .camPic video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1); }
-.camPic p { position: relative; align-self: end; margin: 0; padding: 14px 8px 6px; font-size: 11.5px; line-height: 1.3; color: var(--ink); background: linear-gradient(to top, rgba(0, 0, 0, .8), rgba(0, 0, 0, 0)); }
+.camPic p { position: relative; grid-area: 1 / 1; align-self: end; margin: 0; padding: 14px 8px 6px; font-size: 11.5px; line-height: 1.3; color: var(--ink); background: linear-gradient(to top, rgba(0, 0, 0, .8), rgba(0, 0, 0, 0)); }
 .camPic p:empty { display: none; }
 .camBox .seg button { flex: 1; }
 .camRow { display: flex; gap: 6px; }

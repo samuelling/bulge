@@ -9,12 +9,26 @@ struct PageView: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {}
 }
 
+/// On an iPad an app can sit in a window of its own, whose buttons lie over the top left corner. The page keeps its name clear of them
+/// (--corner in css/style.css).
+final class Web: WKWebView {
+    private var corner: CGFloat = 0
+    override func layoutSubviews() { super.layoutSubviews(); tellCorner() }
+    func tellCorner(always: Bool = false) {
+        guard #available(iOS 26.0, *) else { return }
+        let w = max(0, layoutGuide(for: .safeArea(cornerAdaptation: .horizontal)).layoutFrame.minX - safeAreaInsets.left)
+        if w == corner && !always { return }
+        corner = w; evaluateJavaScript("document.documentElement.style.setProperty('--corner', '\(w > 0 ? Int(w) + safeAreaInsets.left.asInt + 8 : 0)px')")
+    }
+}
+private extension CGFloat { var asInt: Int { Int(rounded()) } }
+
 /// The page in its web view, and what the page asks of the app (js/app.js): choosing files, saving them through the share sheet, a knock in
 /// the hand, a screen that stays lit while there is work or a camera running. Outside links open in Safari.
 final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate {
     static let shared = Page()
 
-    private(set) var web: WKWebView?
+    private(set) var web: Web?
     private var home: URL?
     private var isReady = false
     private var waiting: [URL] = []                              // files that arrived before the page was there
@@ -34,7 +48,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         first += SelfCheck.listen
         #endif
         set.userContentController.addUserScript(WKUserScript(source: first, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        let v = WKWebView(frame: .zero, configuration: set)
+        let v = Web(frame: .zero, configuration: set)
         v.isOpaque = false
         v.backgroundColor = UIColor(named: "LaunchBackground")
         v.scrollView.backgroundColor = v.backgroundColor
@@ -51,6 +65,9 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             v?.scrollView.setContentOffset(.zero, animated: true)
         }
         web = v
+        #if DEBUG
+        if SelfCheck.wanted { v.load(URLRequest(url: URL(string: home.absoluteString + "?fx=2")!)); return v }
+        #endif
         v.load(URLRequest(url: home))
         return v
     }
@@ -62,7 +79,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         guard isOurs(message.frameInfo.securityOrigin), let m = message.body as? [String: Any], let type = m["type"] as? String else { return replyHandler(nil, "not understood") }
         switch type {
         case "ready":
-            isReady = true; replyHandler(true, nil)
+            isReady = true; replyHandler(true, nil); web?.tellCorner(always: true)
             if !waiting.isEmpty { let w = waiting; waiting = []; open(w) }
             #if DEBUG
             SelfCheck.begin(self)
