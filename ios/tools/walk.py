@@ -36,7 +36,7 @@ while time.time() - t0 < 2400:
         try: turn(nxt['turn'])
         except Exception as e: print('could not turn it:', e)
     (docs / f'go-{last}').write_text('')
-    log = [l for l in at['log'] if not l.startswith(('error: INFO:', 'error: W0', 'error: I0', 'warn: W0'))]     # (the face tracker reports for duty as an error)
+    log = [l for l in at['log'] if not l.startswith(('error: INFO:', 'error: W0', 'error: I0', 'warn: W0')) and 'ResizeObserver loop' not in l]     # (the face tracker reports for duty as an error, and turning the phone is no fault)
     wrong = str(at['came']).startswith('FAILED') or any(l.startswith(('uncaught', 'promise', 'error')) for l in log); bad += wrong; done.append(at)
     print(('BAD ' if wrong else 'ok  ') + name, f"{at['secs']:.1f} s, calm after {at.get('calm', 0):.1f}, picture {took:.1f}", str(at['came'])[:420], *(['\n       ' + l[:300] for l in log[:4]]), flush=True); t0 = time.time()
 json.dump(done, open(out / 'steps.json', 'w'), indent=1); print(len(done), 'of', len(steps), 'steps, bad:', bad)

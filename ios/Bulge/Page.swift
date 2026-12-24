@@ -15,8 +15,9 @@ final class Web: WKWebView {
     private var corner: CGFloat = 0
     override func layoutSubviews() { super.layoutSubviews(); tellCorner() }
     func tellCorner(always: Bool = false) {
-        guard #available(iOS 26.0, *) else { return }
-        let w = max(0, layoutGuide(for: .safeArea(cornerAdaptation: .horizontal)).layoutFrame.minX - safeAreaInsets.left)
+        guard #available(iOS 26.0, *), traitCollection.userInterfaceIdiom == .pad else { return }
+        var w = layoutGuide(for: .safeArea(cornerAdaptation: .horizontal)).layoutFrame.minX - safeAreaInsets.left
+        if w < 30 { w = 0 }                                       // only the roundness of the screen's corner
         if w == corner && !always { return }
         corner = w; evaluateJavaScript("document.documentElement.style.setProperty('--corner', '\(w > 0 ? Int(w) + safeAreaInsets.left.asInt + 8 : 0)px')")
     }

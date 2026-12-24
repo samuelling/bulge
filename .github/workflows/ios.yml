@@ -37,6 +37,11 @@ jobs:
         run: |
           node ios/tools/tour.mjs check > /tmp/tour.json
           python3 ios/tools/walk.py /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app /tmp/tour.json shots ${{ matrix.sim }} --after
+      - name: Pictures for the App Store
+        if: matrix.who != 'small' && always()
+        run: |
+          node ios/tools/tour.mjs shots > /tmp/shots.json
+          python3 ios/tools/walk.py /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app /tmp/shots.json store ${{ matrix.sim }}
       - name: Is it fit for a real device? (unsigned)
         if: matrix.who == 'iphone' && always()
         run: |
@@ -49,5 +54,6 @@ jobs:
           name: ${{ matrix.who }}
           path: |
             shots
+            store
             build.log
           if-no-files-found: ignore

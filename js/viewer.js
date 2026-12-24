@@ -386,7 +386,10 @@ export class Viewer {
       const d = x * x + y * y + z * z; if (d > r2) r2 = d;
       if (x < lo[0]) lo[0] = x; if (y < lo[1]) lo[1] = y; if (z < lo[2]) lo[2] = z; if (x > hi[0]) hi[0] = x; if (y > hi[1]) hi[1] = y; if (z > hi[2]) hi[2] = z;
     }
-    if (which === 'skull') for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], this.box.lo[k]); hi[k] = Math.max(hi[k], this.box.hi[k]); }
+    if (which === 'skull') for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], this.box.lo[k]); hi[k] = Math.max(hi[k], this.box.hi[k]);
+      for (const e of stat.eyes || []) { lo[k] = Math.min(lo[k], e.p[k] - c[k] - 1.3 * e.r); hi[k] = Math.max(hi[k], e.p[k] - c[k] + 1.3 * e.r); }   // the eyes swing out furthest, and wobble
+    }
     sq.radii.push(Math.sqrt(r2)); sq.mid.push([0, 1, 2].map(k => (lo[k] + hi[k]) / 2)); sq.half.push(Math.hypot(...[0, 1, 2].map(k => (hi[k] - lo[k]) / 2)));
   }
   _lerp(name, t) {

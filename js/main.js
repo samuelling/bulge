@@ -2,7 +2,7 @@ import { Viewer } from './viewer.js';
 import { packBundle, unpackBundle } from './core/pack.js';
 import { DEFAULTS } from './core/pipeline.js';
 import { FaceRig } from './face.js';
-import { Lab } from './lab.js';
+import { Lab, under } from './lab.js';
 import { APP, save, buzz, awake, settings, ready, fetched, memo } from './app.js';
 
 const $ = (id) => document.getElementById(id);
@@ -219,7 +219,7 @@ function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidde
 $('tear').addEventListener('input', (e) => { viewer.tear = e.target.value / 100; });
 async function startCam() {
   // on a phone the lab's panel would sit where your face goes
-  if (!camWanted && lab.on && innerWidth < 760 && !document.body.classList.contains('labFolded')) { lab.fold(true); camFolded = true; }
+  if (!camWanted && lab.on && under() && !document.body.classList.contains('labFolded')) { lab.fold(true); camFolded = true; }
   camWanted = true; awake('camera', true); $('camBox').hidden = $('viewSeg').hidden = false; $('btnCam').classList.add('on'); $('btnCam').setAttribute('aria-pressed', 'true');
   try { await cam.start(); if (camWanted && cam.on) { viewer.setPuppet(cam.p); $('viewSeg').hidden = true; showOver(); } } catch (e) { camWanted = false; awake('camera', false); camRefused = e.name === 'NotAllowedError'; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
 }

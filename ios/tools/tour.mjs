@@ -41,8 +41,18 @@ const check = [
   { name: 'open-scan', open: 'scan.nii.gz', js: till(`!document.getElementById('step2').hidden||!document.getElementById('stepErr').hidden`, 200) + `return document.getElementById('s2stats').textContent||document.getElementById('errMsg').textContent`, wait: 0.8 },
   { name: 'inflating', js: `const t=performance.now();` + click('#goInflate') + till(`parseFloat(document.getElementById('flowBar').style.width)>72`, 400) + `return Math.round((performance.now()-t)/1000)+' s to the first frames'` },
   { name: 'own-done', js: `const t=performance.now();` + till('window.done===true||!document.getElementById("stepErr").hidden', 900) + stopPlay + set('t', 600) + `return Math.round((performance.now()-t)/1000)+' s more; '+document.getElementById('whoName').textContent`, wait: 1 },
-  { name: 'own-lab', js: `lab.open();` + till('lab.on') + 'return lab.key', wait: 1 },
+  { name: 'own-lab', js: `await lab.open();return lab.key`, wait: 1 },
   { name: 'busy', js: `lab.close();localStorage.setItem('bulge.busy','scan.nii.gz');return 'the page is stopped after this'` },
 ];
-const what = process.argv[2] || 'check';
-console.log(JSON.stringify(what === 'check' ? check : check.slice(0, 5)));
+// the pictures for the App Store: nothing bloody, because they are shown to everybody
+const still = `if(!document.getElementById('quiet')){const q=document.createElement('style');q.id='quiet';q.textContent='.camBtn,.camBtn *,.camBtn *::before,.camBtn::before,.camBtn::after{animation:none!important}#mega,.lab .hello{display:none!important}';document.head.append(q)}`;
+const look = (v) => click(`#viewSeg [data-v=${v}]`);
+const shots = [
+  { name: 'in-its-skull', js: start + still + click('#shadeSeg [data-v=map]') + set('t', 640) + look('three') + tell, wait: 3 },
+  { name: 'the-way-out', js: click('#skullSeg [data-v=glass]') + set('t', 1000) + look('three') + tell, wait: 3 },
+  { name: 'pulled-apart', js: click('#skullSeg [data-v=off]') + till(`viewer.active==='free'`) + click('#shadeSeg [data-v=natural]') + set('t', 1000) + set('apart', 560) + tell, wait: 3 },
+  { name: 'lab', js: set('apart', 0) + openLab('prf') + click('#skullSeg [data-v=bone]') + click('#shadeSeg [data-v=map]') + soft(`viewer.surface==='skull'&&!lab.busyMsg`, 20) + set('t', 760) + tell, wait: 3 },
+  { name: 'tutorial', js: click('#shadeSeg [data-v=natural]') + `lab.tour.start('faces');` + till('lab.tour.ch&&lab.tour.ready') + show(7) + tell, wait: 3 },
+  { name: 'your-own', open: 'scan.nii.gz', js: click('#shadeSeg [data-v=map]') + till(`!document.getElementById('step2').hidden||!document.getElementById('stepErr').hidden`, 240) + tell, wait: 1.5 },
+];
+console.log(JSON.stringify(process.argv[2] === 'shots' ? shots : check));

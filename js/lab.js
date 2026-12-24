@@ -11,6 +11,7 @@ import { kindOf, stem, shortNames, fits, readEvents, aboutEvents, readNpy, readA
 import { Tour, CHAPTERS, eventHelp, saveExample } from './lab/tour.js';
 
 const DEMO = { head: 'demo/forrest.bulge', free: 'demo/forrest.free.bulge', prf: 'demo/forrest.prf.fmri', glm: 'demo/forrest.glm.fmri', name: 'studyforrest, subject 01', sub: 'OpenNeuro ds000113 · tap for details', credit: 'studyforrest · OpenNeuro ds000113, subject 01 · public domain (PDDL)' };
+export const under = () => matchMedia('(max-width: 599px), (max-width: 759px) and (min-height: 481px)').matches;   // is the panel under the brain, or beside it? (css/lab.css)
 const STEPS = ['Data', 'Line up', 'Model', 'Results'];
 const touch = !matchMedia('(hover: hover)').matches, Tap = touch ? 'Tap' : 'Click';   // fingers do not click, and cannot hover
 const HRF = [['spm', 'Canonical (SPM)'], ['spm+time', 'SPM + time derivative'], ['spm+time+width', 'SPM + time and dispersion derivatives'], ['glover', 'Canonical (Glover)'], ['fir:12', 'FIR, no shape assumed']];
@@ -64,7 +65,7 @@ export class Lab {
     if (this.S.source === 'own' && this.S.workerHasVolume) { await this.surfaces(); this.key = 'own'; this.go(1); return; } await this.demo(what === 'glm' || what === 'localizer' || chapter === 'faces' ? 'glm' : 'prf', what); if (learn && CHAPTERS[chapter]) await this.tour.start(chapter); if (what && /^[1-4]$/.test(what)) this.go(+what); window.labReady = true;
   }
   close() { if (!this.on) return; this.tour.quit(); this.on = false; this.job++; this.stopFilm(); document.body.classList.remove('labOn', 'labFolded'); this.btn.classList.remove('on'); this.btn.setAttribute('aria-pressed', 'false'); this.el.hidden = true; this.keyEl.hidden = true; this.tipEl.hidden = true; this.dropSpot(); this.idle(); this.viewer.setPaint(null); this.showFace(); this.measure(); this.demoBack(); }
-  space() { if (!this.on) return { right: 0, left: 0, bottom: 0 }; const w = innerWidth, phone = w < 760; return { right: phone ? 0 : this.el.offsetWidth, bottom: phone ? this.el.offsetHeight : 0, left: !phone && !this.spotEl.hidden && this.spotEl.parentElement === document.body ? this.spotEl.offsetWidth + 14 : 0 }; }
+  space() { if (!this.on) return { right: 0, left: 0, bottom: 0 }; const phone = under(); return { right: phone ? 0 : this.el.offsetWidth, bottom: phone ? this.el.offsetHeight : 0, left: !phone && !this.spotEl.hidden && this.spotEl.parentElement === document.body ? this.spotEl.offsetWidth + 14 : 0 }; }
   // another head is on show (someone's own T1 has just been inflated)
   subjectReady() { if (!this.on) return false; this.viewer.setPaint(null); this.dropSpot(); this.done = [false, false, false, false]; this.surfaces().then(() => { this.key = this.S.source === 'own' ? 'own' : null; this.go(1); }); return true; }
   surfaceChanged() { if (!this.on) return; if (this.film) this.playFilm(this.film.run); if (this.spot && this.spot.surface !== this.viewer.surface) this.moveSpot(); this.show(); this.render(); }
