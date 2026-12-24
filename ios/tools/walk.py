@@ -4,13 +4,15 @@ Boots a simulator, installs the app, and takes it through the steps of a tour (s
 Afterwards it stops the page's process the way iOS does when memory runs out, and opens a file from outside."""
 import json, os, pathlib, shutil, subprocess as sp, sys, time
 app, tour, out, *names = sys.argv[1:]; ID = 'com.samuelling.bulge'; out = pathlib.Path(out); out.mkdir(parents=True, exist_ok=True); full = '--after' in names; names = [n for n in names if n != '--after']
-sim = lambda *a, **k: sp.run(['xcrun', 'simctl', *a], capture_output=True, text=True, **k)
+def sim(*a, timeout=300):
+    try: return sp.run(['xcrun', 'simctl', *a], capture_output=True, text=True, timeout=timeout)
+    except sp.TimeoutExpired: print('simctl', a[0], 'took more than', timeout, 's', flush=True); return sp.CompletedProcess(a, 1, '', 'too slow')
 have = [(r, d) for r, l in json.loads(sim('list', 'devices', 'available', '-j').stdout)['devices'].items() if 'iOS' in r for d in l]
 def find(n):
     n, _, ios = n.partition('@'); return next(((r, d) for r, d in sorted(have, key=lambda x: [int(q) for q in x[0].split('iOS-')[1].split('-')], reverse=True) if (d['name'] == n or d['name'].startswith(n + ' (')) and ('iOS-' + ios) in r), None)
 pick = next((p for p in map(find, names) if p), None)
 if not pick: sys.exit('none of these simulators: ' + ', '.join(names) + '\nthere are: ' + ', '.join(sorted({d['name'] + ' ' + r.split('.')[-1] for r, d in have})))
-run, dev = pick; U = dev['udid']; print(dev['name'], run.split('.')[-1], flush=True); pad = 'iPad' in dev['name']
+run, dev = pick; U = dev['udid']; print(dev['name'], run.split('.')[-1], flush=True)
 sim('boot', U); sim('bootstatus', U, '-b', timeout=900); sim('ui', U, 'appearance', 'dark')
 r = sim('install', U, app); print('install', r.returncode, r.stderr[:300])
 docs = pathlib.Path(sim('get_app_container', U, ID, 'data').stdout.strip()) / 'Documents'; docs.mkdir(exist_ok=True)
@@ -19,9 +21,6 @@ steps = json.load(open(tour)); shutil.copy(tour, docs / 'tour.json')
 scan = pathlib.Path(app) / 'Web/demo/mrhead.nii.gz'
 if scan.exists(): shutil.copy(scan, docs / 'scan.nii.gz')
 def shot(name): t = time.time(); r = sim('io', U, 'screenshot', '--type=png', str(out / f'{name}.png')); return time.time() - t if r.returncode == 0 else print('no picture:', r.stderr[:200]) or 0
-def turn(way):   # an iPad cannot be turned from inside the app; the Simulator's own menu can (Rotate Right / Left)
-    sp.run(['open', '-a', 'Simulator', '--args', '-CurrentDeviceUDID', U]); time.sleep(6)
-    r = sp.run(['osascript', '-e', 'tell application "Simulator" to activate', '-e', 'delay 1', '-e', f'tell application "System Events" to key code {124 if way == "side" else 123} using command down'], capture_output=True, text=True, timeout=60); print('turn', way, r.returncode, r.stderr.strip()[:200], flush=True)
 r = sim('launch', U, ID, '-BulgeTour', 'YES'); print('launch', r.stdout.strip(), r.stderr[:300], flush=True)
 done, bad, last, t0 = [], 0, None, time.time()
 while time.time() - t0 < 2400:
@@ -31,10 +30,7 @@ while time.time() - t0 < 2400:
         if time.time() - t0 > (420 if last is None else 1500): print('::error::nothing more after', last); bad += 1; shot('stuck'); break
         time.sleep(0.25); continue
     if at['n'] == -1: break
-    last = at['n']; name = f"{last:02d}-{at['name']}"; took = shot(name); nxt = steps[last + 1] if last + 1 < len(steps) else {}
-    if pad and nxt.get('turn'):
-        try: turn(nxt['turn'])
-        except Exception as e: print('could not turn it:', e)
+    last = at['n']; name = f"{last:02d}-{at['name']}"; took = shot(name)
     (docs / f'go-{last}').write_text('')
     log = [l for l in at['log'] if not l.startswith(('error: INFO:', 'error: W0', 'error: I0', 'warn: W0')) and 'ResizeObserver loop' not in l]     # (the face tracker reports for duty as an error, and turning the phone is no fault)
     wrong = str(at['came']).startswith('FAILED') or any(l.startswith(('uncaught', 'promise', 'error')) for l in log); bad += wrong; done.append(at)

@@ -1,6 +1,6 @@
 # App Store listing: Bulge: Very Special MRI Viewer
 
-App record in App Store Connect: bundle ID and SKU `com.samuelling.bulge`. What is entered there, in one place.
+App record in App Store Connect: app 6851469979, bundle ID and SKU `com.samuelling.bulge`. What is entered there, in one place.
 
 | Field | Value |
 |---|---|
@@ -14,6 +14,8 @@ App record in App Store Connect: bundle ID and SKU `com.samuelling.bulge`. What 
 | Support URL | https://linglab.org/bulge/privacy.html#support |
 | Marketing URL | https://linglab.org/bulge/ |
 | Privacy policy URL | https://linglab.org/bulge/privacy.html |
+| Age rating | 13+ (horror/fear themes: frequent; cartoon or fantasy violence: infrequent; everything else none) |
+| Devices | iPhone and iPad; Mac and Vision Pro switched off |
 | App Privacy | Data Not Collected |
 | Content rights | Contains third-party content, with the rights to use it (demo scans; see `licenses.txt`) |
 | Regulated medical device | No |
