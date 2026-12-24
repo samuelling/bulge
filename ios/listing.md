@@ -71,7 +71,7 @@ No account or sign-in is needed, and the app works without a network connection.
 1. The app opens on a demo head (a public sample MRI). Drag the slider at the bottom to inflate the brain; drag the head to turn it. The buttons below change how the skull and the brain are shown.
 2. Camera (top): your face steers the skull. "On my head" lays the skull over your own face on the screen.
 3. fMRI (top): two sample experiments to analyze, and a tutorial.
-4. Your T1 (top): opens an MRI scan from Files. To try it, download https://linglab.org/bulge/demo/mrhead.nii.gz (5 MB) in Safari, then choose it there. It takes a few minutes; the same can be done by opening the file in Files and sharing it to Bulge.
+4. Your T1 (top): opens an MRI scan from Files. To try it, download https://linglab.org/bulge/demo/mrhead.nii.gz (7 MB) in Safari, then choose it there. It takes a few minutes; the same can be done by opening the file in Files and sharing it to Bulge.
 
 Face data: with the camera on, the app finds the outline of the face, the turn of the head, how far the jaw is open and where the eyes look, using a face tracker (MediaPipe) inside the app bundle. It uses them only to move the skull on the screen at that moment. Nothing is stored, nothing leaves the device, nothing is shared with anyone, and nobody is identified. The privacy policy says so under "Your camera and your face": https://linglab.org/bulge/privacy.html
 

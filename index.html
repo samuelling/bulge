@@ -6,6 +6,8 @@
 <title>Bulge</title>
 <meta name="description" content="Inflate a brain without taking it out of its skull first. It leaves through the eye sockets, and takes the eyes with it.">
 <meta name="theme-color" content="#0b0c0e">
+<!-- a promise the browser keeps for us: this page can fetch from its own address only, and can send nothing anywhere else -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; font-src 'self' data:; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='14' r='11' fill='%23e9dfc8'/%3E%3Ccircle cx='16' cy='25' r='6' fill='%23ff8f9c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css?v=a5d95453">
 <link rel="stylesheet" href="css/lab.css?v=018675b9">

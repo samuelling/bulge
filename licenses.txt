@@ -2,7 +2,7 @@ BULGE: WHAT IT IS MADE WITH, AND ON WHAT TERMS
 
 The demo head is derived from MRHead, a sample scan of 3D Slicer (Slicer License).
 The fMRI lab's head and its functional runs are derived from studyforrest, OpenNeuro ds000113 (public domain, PDDL 1.0: https://opendatacommons.org/licenses/pddl/1-0/).
-The face tracker is MediaPipe Tasks Vision with its Face Landmarker model, by Google (Apache License 2.0).
+The face tracker is MediaPipe Tasks Vision with its Face Landmarker model, by Google (Apache License 2.0). Modified: its reporting of usage statistics to Google has been taken out.
 The 3D drawing uses three.js (MIT License).
 The MEGAzine mark uses eight letters of Bowlby One SC and Spline Sans (SIL Open Font License 1.1).
 
