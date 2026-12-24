@@ -1,0 +1,52 @@
+name: iPhone and iPad app
+
+# Builds the app and walks it through its modes on simulated iPhones and iPads, with a picture of each (see ios/tools).
+# Nothing here is signed or sent anywhere. Uploads to TestFlight go through "TestFlight (another repo)" in samuelling/screech.
+on:
+  push:
+    branches: [ios]
+  workflow_dispatch:
+
+concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  walk:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { who: iphone, sim: "'iPhone 18 Pro Max' 'iPhone 17 Pro Max' 'iPhone 16 Pro Max'" }
+          - { who: ipad, sim: "'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch (M4)' 'iPad Pro 13-inch'" }
+          - { who: small, sim: "'iPhone SE (3rd generation)' 'iPhone 17e' 'iPhone 16e' 'iPhone 17'" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1); sudo xcode-select -s "$X"; xcodebuild -version
+      - name: Build
+        run: |
+          xcodebuild -project ios/Bulge.xcodeproj -scheme Bulge -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || true
+          grep -E "error:|warning: .*\.swift|\.swift:[0-9]+:[0-9]+: (error|warning)|BUILD" build.log | sort -u | head -40
+          grep -q "BUILD SUCCEEDED" build.log
+          ls /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app/Web; du -sh /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app
+      - name: Walk through it
+        run: |
+          node ios/tools/tour.mjs check > /tmp/tour.json
+          python3 ios/tools/walk.py /tmp/dd/Build/Products/Debug-iphonesimulator/Bulge.app /tmp/tour.json shots ${{ matrix.sim }}
+      - name: Is it fit for a real device? (unsigned)
+        if: matrix.who == 'iphone' && always()
+        run: |
+          xcodebuild -project ios/Bulge.xcodeproj -scheme Bulge -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/dr CODE_SIGNING_ALLOWED=NO build > release.log 2>&1 || true
+          grep -E "\.swift:[0-9]+:[0-9]+: (error|warning)|BUILD|error:" release.log | sort -u | head -20; grep -q "BUILD SUCCEEDED" release.log
+          A=/tmp/dr/Build/Products/Release-iphoneos/Bulge.app; du -sh $A; /usr/libexec/PlistBuddy -c Print $A/Info.plist | head -120; ls $A
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.who }}
+          path: |
+            shots
+            build.log
+          if-no-files-found: ignore

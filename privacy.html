@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulge: privacy and support</title>
+<meta name="description" content="What Bulge does with your camera and your scans (nothing leaves your device), and where to get help.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='14' r='11' fill='%23e9dfc8'/%3E%3Ccircle cx='16' cy='25' r='6' fill='%23ff8f9c'/%3E%3C/svg%3E">
+<style>
+  :root { --bg: #0b0c0e; --card: #15161a; --line: rgba(236, 229, 211, .16); --ink: #ece5d3; --dim: #9a9488; --hot: #ff8f9c; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15.5px/1.6 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 18px 64px; }
+  h1 { font-size: 24px; font-weight: 900; letter-spacing: .14em; margin: 0 0 4px; }
+  h1 a { color: inherit; text-decoration: none; }
+  h1 b { color: var(--hot); display: inline-block; transform: scale(1.35); margin: 0 5px; }
+  .sub { color: var(--dim); margin: 0 0 26px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
+  h2 { font-size: 17px; margin: 0 0 8px; } h3 { font-size: 14.5px; margin: 16px 0 4px; }
+  p { margin: 0 0 10px; } p:last-child { margin-bottom: 0; }
+  a { color: var(--hot); } small { color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1><a href="./">BU<b>L</b>GE</a></h1>
+  <p class="sub">Bulge inflates a brain while it is still inside its skull. This page covers the website and the iPhone and iPad app, “Bulge: Very Special MRI Viewer”.</p>
+
+  <section id="privacy">
+    <h2>Privacy</h2>
+    <p>Bulge collects nothing about you. There are no accounts, no ads, no analytics and no tracking, and nothing you open or film leaves your device.</p>
+
+    <h3>Your scans</h3>
+    <p>A scan you open is read and worked on by your own device. It is never uploaded. The app keeps a copy only while it is working with it and clears that copy the next time it starts. A result is saved only when you save it yourself, and where it goes from there is up to you.</p>
+
+    <h3>Your camera and your face</h3>
+    <p>The camera is off until you tap Camera (Webcam on the website). While it is on, Bulge finds your face in the picture and works out how your head is turned, where the outline of your face is, how far your jaw is open, and where your eyes look and whether they are closed. It uses that for one thing: moving the skull along with you, or laying it over your face on the screen.</p>
+    <p>This happens on your device, many times a second, and each measurement is replaced by the next. No picture and no face data is stored, sent anywhere or shared with anyone, and nothing is kept once you tap Stop. Bulge does not recognize who you are.</p>
+
+    <h3>What it does go online for</h3>
+    <p>The app works without a connection; everything it needs comes inside it. Links to other websites open in your browser. The website is hosted by GitHub Pages, which, like any host, sees the address your request comes from.</p>
+
+    <p><small>If any of this changes, this page will say so first. Last updated December 2026.</small></p>
+  </section>
+
+  <section id="medical">
+    <h2>Not a medical device</h2>
+    <p>Bulge is for fun and for teaching. It does not diagnose anything, and nobody should make a medical decision from what it shows. If a scan worries you, talk to a doctor.</p>
+  </section>
+
+  <section id="support">
+    <h2>Support</h2>
+    <p>Questions, bugs or ideas? <a href="https://github.com/samuelling/bulge/issues">Open an issue on GitHub</a>.</p>
+    <p>To open a scan you need a T1-weighted MRI of a whole head as a NIfTI (.nii, .nii.gz) or FreeSurfer (.mgz, .mgh) file. If the app stops while working on one, close other apps and try again, or open the same file on a computer at <a href="https://linglab.org/bulge/">linglab.org/bulge</a>.</p>
+  </section>
+</main>
+</body>
+</html>

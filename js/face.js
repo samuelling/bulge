@@ -1,9 +1,10 @@
-// Your face on the webcam -> the pose, jaw and gaze of the skull. Everything runs in this tab: the picture goes
+// Your face on the webcam -> the pose, jaw and gaze of the skull. Everything runs on this device: the picture goes
 // from the camera to the tracker (Google's MediaPipe face landmarker) and nowhere else.
 //
 // It works like a mirror: turn to your right and the skull, facing you, turns to its left. The tracker's axes
 // are x to the right of the picture, y up, z toward the camera; mirroring flips x.
 import * as THREE from 'three';
+import { APP } from './app.js';
 
 const HERE = new URL('../vendor/face/', import.meta.url).href;
 const SIZES = { 'vision_wasm_internal.wasm': 13793926, 'face_landmarker.task': 3758596 };
@@ -38,7 +39,7 @@ export class FaceRig {
       const loop = () => { if (!here()) return; requestAnimationFrame(loop); this._look(); }; loop();
     } catch (e) {
       if (!here()) return; console.warn(e); this.stop();
-      this.say({ NotAllowedError: 'The browser said no to the camera. Allow it for this site, then try again.', NotFoundError: 'No camera found.', NotReadableError: 'Another app is using the camera.' }[e.name] || 'The face tracker did not start: ' + (e.message || e)); throw e;
+      this.say({ NotAllowedError: APP ? 'Bulge is not allowed to use the camera. Tap here to change that in Settings.' : 'The browser said no to the camera. Allow it for this site, then try again.', NotFoundError: 'No camera found.', NotReadableError: 'Another app is using the camera.' }[e.name] || 'The face tracker did not start: ' + (e.message || e)); throw e;
     }
   }
   stop() {
@@ -48,7 +49,7 @@ export class FaceRig {
   // 18 MB, once; the browser keeps it afterwards
   _load() {
     return this.loading || (this.loading = (async () => {
-      const got = {}, all = Object.values(SIZES).reduce((a, b) => a + b), tell = () => { if (!this.on) return; const f = Math.min(1, Object.values(got).reduce((a, b) => a + b, 0) / all); this.say(f < 1 ? 'Fetching the face tracker, 18 MB' : 'Waking the face tracker', f); };
+      const got = {}, all = Object.values(SIZES).reduce((a, b) => a + b), tell = () => { if (!this.on) return; const f = Math.min(1, Object.values(got).reduce((a, b) => a + b, 0) / all); this.say(f < 1 && !APP ? 'Fetching the face tracker, 18 MB' : 'Waking the face tracker', f); };
       const get = async (name) => { const r = await fetch(HERE + name); if (!r.ok) throw new Error('could not fetch ' + name); const out = new Uint8Array(SIZES[name]), rd = r.body.getReader(); let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; out.set(value, n); n += value.length; got[name] = n; tell(); } return out; };
       const [lib, wasm, model] = await Promise.all([import(HERE + 'vision_bundle.mjs'), get('vision_wasm_internal.wasm'), get('face_landmarker.task')]);
       const files = { wasmLoaderPath: HERE + 'vision_wasm_internal.js', wasmBinaryPath: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })) };

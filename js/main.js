@@ -3,6 +3,7 @@ import { packBundle, unpackBundle } from './core/pack.js';
 import { DEFAULTS } from './core/pipeline.js';
 import { FaceRig } from './face.js';
 import { Lab } from './lab.js';
+import { APP, save, buzz, awake, settings, ready, fetched, memo } from './app.js';
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -35,7 +36,13 @@ function setT(t, fromSlider) {
     $('rAreaLabel').textContent = a0 ? 'surface area, ' + Math.round(100 * st.area / a0) + '% of folded' : 'surface area';
   }
 }
-$('t').addEventListener('input', (e) => { stopPlay(); setT(e.target.value / 1000, true); });
+$('t').addEventListener('input', (e) => { stopPlay(); setT(e.target.value / 1000, true); feel(); });
+// in the hand (iPhone): a soft knock for every bit that is squeezed out, harder the more brain is outside, and a click where the area is back to 100%
+let felt = 0;
+function feel() {
+  const k = Math.round(S.t * 40), mark = $('tick').hidden ? NaN : +document.documentElement.style.getPropertyValue('--mark'), was = felt; if (k === was) return; felt = k; const st = viewer.statAt(S.t);
+  if ((was / 40 - mark) * (k / 40 - mark) < 0) buzz('rigid', 0.9); else buzz('soft', st && !st.free ? 0.2 + 1.6 * st.outside : 0.25);
+}
 
 let playRaf = 0;
 function stopPlay() {
@@ -120,7 +127,7 @@ segmented('viewSeg', (v) => { viewer.zoomTouched = false; viewer.setView(v); });
 segmented('shadeSeg', (v) => viewer.setShade(v));
 
 function setWho() { $('whoName').textContent = S.name; $('whoSub').textContent = S.sub; }
-function setBusy(b) { S.busy = b; if (b) setMark(); $('dock').classList.toggle('busy', b); if (b) stopPlay(); }
+function setBusy(b) { S.busy = b; if (b) setMark(); $('dock').classList.toggle('busy', b); awake('scan', b); if (!b) memo.set('bulge.busy', null); if (b) stopPlay(); }
 
 // ---------- showing a subject ----------
 function showSubject(head) {
@@ -132,6 +139,12 @@ function setMark() {
   const st = S.stats, k = st.findIndex(s => s.over), on = k > 0 && viewer.active === 'skull' && !S.busy;
   $('tick').hidden = $('same').hidden = !on; $('endLabel').innerHTML = on ? 'over<i>inflated</i>' : 'inflated';
   if (on) document.documentElement.style.setProperty('--mark', ((k - 1) / (st.length - 1)).toFixed(4));
+  fitEnds();
+}
+// the two words under the slider must not run into each other: "overinflated" gives way first
+function fitEnds() {
+  const e = $('same').parentNode, meet = () => { const a = $('same').getBoundingClientRect(); return a.width > 0 && a.right > $('endLabel').getBoundingClientRect().left - 8; };
+  e.classList.remove('tight', 'tighter'); if (meet()) e.classList.add('tight'); if (meet()) e.classList.add('tighter');
 }
 function pushFrame(frame, stat, which = 'skull') {
   if (which === 'free') { S.freeFrames.push(frame); S.freeStats.push(stat); } else { S.frames.push(frame); S.stats.push(stat); }
@@ -199,17 +212,18 @@ function applyParams() {
 
 // ---------- your face drives the skull ----------
 const cam = new FaceRig($('camVid'), $('cam'), (msg, f) => { $('camMsg').textContent = msg || ''; $('camBarBox').hidden = f === undefined || f >= 1; if (f !== undefined) $('camBar').style.width = (f * 100).toFixed(0) + '%'; });
-window.cam = cam; let camWanted = false, camFolded = false;
+window.cam = cam; let camWanted = false, camFolded = false, camRefused = false;
+$('camMsg').addEventListener('click', () => { if (APP && camRefused) settings(); });
 function showOver() { const on = cam.on && cam.over && camWanted; $('cam').hidden = !on; $('camTear').hidden = !cam.over; showApart(); }
 // how much skin is gone follows the inflation until this is touched
 $('tear').addEventListener('input', (e) => { viewer.tear = e.target.value / 100; });
 async function startCam() {
   // on a phone the lab's panel would sit where your face goes
   if (!camWanted && lab.on && innerWidth < 760 && !document.body.classList.contains('labFolded')) { lab.fold(true); camFolded = true; }
-  camWanted = true; $('camBox').hidden = $('viewSeg').hidden = false; $('btnCam').classList.add('on'); $('btnCam').setAttribute('aria-pressed', 'true');
-  try { await cam.start(); if (camWanted && cam.on) { viewer.setPuppet(cam.p); $('viewSeg').hidden = true; showOver(); } } catch (e) { camWanted = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
+  camWanted = true; awake('camera', true); $('camBox').hidden = $('viewSeg').hidden = false; $('btnCam').classList.add('on'); $('btnCam').setAttribute('aria-pressed', 'true');
+  try { await cam.start(); if (camWanted && cam.on) { viewer.setPuppet(cam.p); $('viewSeg').hidden = true; showOver(); } } catch (e) { camWanted = false; awake('camera', false); camRefused = e.name === 'NotAllowedError'; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
 }
-function stopCam() { if (camFolded && lab.on) lab.fold(false); camFolded = false; camWanted = false; cam.stop(); viewer.setPuppet(null); showOver(); $('camBox').hidden = true; $('viewSeg').hidden = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
+function stopCam() { if (camFolded && lab.on) lab.fold(false); camFolded = false; camWanted = false; awake('camera', false); cam.stop(); viewer.setPuppet(null); showOver(); $('camBox').hidden = true; $('viewSeg').hidden = false; $('btnCam').classList.remove('on'); $('btnCam').setAttribute('aria-pressed', 'false'); }
 $('btnCam').addEventListener('click', () => (camWanted ? stopCam() : startCam()));
 $('camStop').addEventListener('click', stopCam);
 $('camCentre').addEventListener('click', () => cam.recentre());
@@ -254,7 +268,7 @@ function onWorker(e) {
     showSubject(m.head);
     S.meta = { euler: m.head.euler, brainMl: m.head.brainMl, cavityMl: m.head.cavityMl, opts: { ...S.opts } };
     viewer.setSequence('skull');
-    S.name = S.pendingName; S.sub = S.pendingSource === 'demo' ? 'recomputed in this tab from the demo T1' : 'your scan · processed on this device'; setWho();
+    S.name = S.pendingName; S.sub = S.pendingSource === 'demo' ? 'recomputed on this device from the demo T1' : 'your scan · processed on this device'; setWho();
     liveStarted = true;
     $('s3title').textContent = 'Inflating';
   } else if (m.type === 'pair') {
@@ -319,7 +333,7 @@ async function takeFile(file) {
 }
 function prepare(buf, name) {
   killWorker();
-  setBusy(true); liveStarted = false;
+  setBusy(true); liveStarted = false; memo.set('bulge.busy', name);
   $('s3title').textContent = 'Reading your scan'; $('flowBar').style.width = '0%'; $('flowMsg').textContent = 'Starting';
   showStep(3);
   getWorker().postMessage({ cmd: 'prepare', buffer: buf, name, opts: S.opts }, [buf]);
@@ -437,10 +451,7 @@ $('saveBulge').addEventListener('click', async () => {
     if (S.skull !== 'off' && S.source === 'demo' && !viewer.has('free')) { const keep = S.skull; await setSkull('off'); await setSkull(keep); }
     const meta = { label: S.name, credit: S.source === 'demo' ? DEMO.credit : S.meta.credit || '', quant: S.head.quant, centre: S.head.centre, origin: S.head.origin, stats: S.stats, freeStats: S.freeStats, area0: S.meta.area0, euler: S.meta.euler, brainMl: S.meta.brainMl, cavityMl: S.meta.cavityMl, exits: S.meta.exits, exitsAt: S.head.exitsAt, opts: S.meta.opts };
     const bytes = await packBundle({ meta, brainTri: S.head.brainTri, curv: S.head.curv, who: S.head.who, when: S.head.when, frames: S.frames, freeFrames: S.freeFrames.length ? S.freeFrames : undefined, pair: S.pair || undefined, skullPos: S.head.skullPos, skullTri: S.head.skullTri });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-    a.download = (S.name.replace(/[^\w.-]+/g, '_') || 'brain') + '.bulge';
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    await save(bytes, (S.name.replace(/[^\w.-]+/g, '_') || 'brain') + '.bulge');
   } finally { btn.textContent = 'Save this as a .bulge file'; }
 });
 
@@ -458,7 +469,7 @@ const lab = new Lab({ viewer, S, $, worker: getWorker, fetchWithProgress, loadBu
     try { const buf = await fetchWithProgress(DEMO.bundle, () => {}); if (S.head !== head || lab.on) return setWho(); await loadBundleBuffer(buf, DEMO.label, DEMO.sub); S.source = 'demo'; facing = 'face'; showFace(); setApart(0); viewer.resetView(); await setSkull(S.skull); setT(0.4); } catch (e) { console.error(e); setWho(); }
   } });
 window.lab = lab;
-function measure() { const p = lab.space(); viewer.setInsets(document.querySelector('.top').offsetHeight, $('dock').offsetHeight * 0.82 + p.bottom, p.right, p.left); }
+function measure() { fitEnds(); const p = lab.space(); viewer.setInsets(document.querySelector('.top').offsetHeight, $('dock').offsetHeight * 0.82 + p.bottom, p.right, p.left); }
 new ResizeObserver(measure).observe($('dock'));
 window.addEventListener('resize', measure);
 measure();
@@ -474,7 +485,16 @@ measure();
   }, 1000);
 }
 
+$('lic').addEventListener('toggle', async () => { const p = $('lic').querySelector('pre'); if ($('lic').open && !p.textContent) p.textContent = await fetch('licenses.txt').then(r => r.text()).catch(() => 'They did not load.'); });
+
+// in the app, scans also arrive from Files, Mail or AirDrop ("Open in Bulge"), and the system may stop the page when a scan needs too much memory
+window.bulgeOpen = async (list) => {
+  try { const files = await fetched(list); if (lab.on && lab.key === 'own') lab.takeFiles(files); else { if (lab.on) lab.close(); showStep(1); takeFile(files[0]); } } catch (e) { flowError(e.message || String(e)); }
+};
+if (P.has('crashed') && memo.get('bulge.busy')) { const what = memo.get('bulge.busy'); memo.set('bulge.busy', null); setTimeout(() => flowError(`The system stopped Bulge while it was working on ${what}, most likely because it ran out of memory. Close other apps and try again. A computer has more room: linglab.org/bulge does the same there.`), 600); }
+
 setWho(); applyFlags();
 // ?lab goes straight to the fMRI lab, without fetching the first head for nothing (?lab=prf, glm, tutorial, or a step from 1 to 4), and
 // ?tutorial=faces, view or own into one chapter of its tutorial
 if (P.has('lab') || P.has('tutorial')) { $('loading').hidden = true; window.ready = true; lab.open(P.has('tutorial') ? 'tutorial' : P.get('lab'), P.get('tutorial')); } else loadDemo();
+ready();

@@ -43,4 +43,4 @@ export function readApertures({ data, shape, fortran }, frames, deg, name) {
   const fr = new Uint8Array(pics.length * w * h); pics.forEach((p, k) => fr.set(p, k * w * h)); const u = 2 * deg / w; return { stim: { w, h, x: Array.from({ length: w }, (_, i) => (i + 0.5) * u - deg), y: Array.from({ length: h }, (_, j) => (h / 2 - j - 0.5) * u), frames: fr }, order };
 }
 export const csv = (rows) => rows.map(r => r.map(v => (typeof v === 'number' ? (Number.isInteger(v) ? v : +v.toFixed(5)) : /[",\n]/.test(v ?? '') ? '"' + String(v).replace(/"/g, '""') + '"' : v ?? '')).join(',')).join('\n') + '\n';
-export function download(data, name, type = 'application/octet-stream') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+export { save as download } from '../app.js';

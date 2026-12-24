@@ -18,7 +18,7 @@ const RUN1 = [[11.995, 'faces'], [35.988, 'scenes'], [59.996, 'bodies'], [83.989
 export const saveExample = () => download('onset\tduration\ttrial_type\n' + RUN1.map(([t, n]) => `${t}\t16\t${n}`).join('\n') + '\n', 'sub-01_task-faces_run-1_events.tsv', 'text/tab-separated-values');
 const table = (n) => `<table class="evt"><thead><tr><th>onset</th><th>duration</th><th>trial_type</th></tr></thead><tbody>${RUN1.slice(0, n).map(([t, k]) => `<tr><td>${t}</td><td>16</td><td>${k}</td></tr>`).join('')}<tr class="more"><td colspan="3">${RUN1.length - n} more rows</td></tr></tbody></table>`;
 const RULES = '<ul><li><b>onset</b>: when it started, in seconds from the first volume in the file. If you dropped the first few volumes, count from the first one you kept.</li><li><b>duration</b>: how long it lasted, in seconds. 0 for something brief.</li><li><b>trial_type</b>: the condition, spelled the same way in every run.</li></ul><p>Rest doesn’t get a row. Tabs, commas or spaces between the columns all work, and extra columns are ignored.</p>';
-const EXAMPLE = '<button type="button" class="mini" data-do="evExample">Download this example</button>';
+const EXAMPLE = '<button type="button" class="mini" data-do="evExample">Save this example</button>';
 // the same explanation, for the place where people hand in their own files
 export const eventHelp = (open) => `<details class="evHelp"${open ? ' open' : ''}><summary>What goes in an event file?</summary><p>A plain text table, one file per run, one row per event:</p>${table(3)}${RULES}<p>A <code>modulation</code> column scales each event up or down, for parametric designs. FSL’s three-column files work too: one file per condition, named after it.</p><p>${EXAMPLE}</p></details>`;
 
