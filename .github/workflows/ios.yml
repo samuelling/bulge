@@ -8,6 +8,8 @@ on:
     branches: [ios]
     paths-ignore: ["ios/listing.md", "README.md", "privacy.html"]
   workflow_dispatch:
+    inputs:
+      only: { description: "One short tour on three devices instead of the whole walk (camera)", required: false, default: "" }
 
 concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
 
@@ -30,26 +32,38 @@ jobs:
           grep -E "error:|warning: .*\.swift|\.swift:[0-9]+:[0-9]+: (error|warning)|BUILD" build.log | sort -u | head -40
           grep -q "BUILD SUCCEEDED" build.log; du -sh $APP
           node ios/tools/tour.mjs check > /tmp/check.json; node ios/tools/tour.mjs shots > /tmp/shots.json
+      - name: One short tour
+        if: ${{ inputs.only }}
+        env: { TOUR: "${{ inputs.only }}" }
+        run: |
+          node ios/tools/tour.mjs "$TOUR" > /tmp/short.json; bad=0
+          python3 ios/tools/walk.py $APP /tmp/short.json out/short/iphone 'iPhone 17 Pro Max' 'iPhone 18 Pro Max' || bad=1
+          python3 ios/tools/walk.py $APP /tmp/short.json out/short/small 'iPhone SE (3rd generation)' 'iPhone 16e' 'iPhone 17e' || bad=1
+          python3 ios/tools/walk.py $APP /tmp/short.json out/short/ipad 'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch' || bad=1
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.only }}
+        with: { name: short, path: out/short, if-no-files-found: ignore }
       - name: iPad
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         timeout-minutes: 80
         run: |
           python3 ios/tools/walk.py $APP /tmp/shots.json out/ipad/store 'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch' || true
           python3 ios/tools/walk.py $APP /tmp/check.json out/ipad/shots 'iPad Pro 13-inch (M5)' 'iPad Pro 13-inch' --after
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         with: { name: ipad, path: out/ipad, if-no-files-found: ignore }
       - name: iPhone
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         timeout-minutes: 80
         run: |
           python3 ios/tools/walk.py $APP /tmp/shots.json out/iphone/store 'iPhone 17 Pro Max' 'iPhone 18 Pro Max' || true
           python3 ios/tools/walk.py $APP /tmp/check.json out/iphone/shots 'iPhone 17 Pro Max' 'iPhone 18 Pro Max' --after
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         with: { name: iphone, path: out/iphone, if-no-files-found: ignore }
       - name: Is it fit for a real device? (unsigned)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           xcodebuild -project ios/Bulge.xcodeproj -scheme Bulge -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/dr CODE_SIGNING_ALLOWED=NO build > release.log 2>&1 || true
           grep -E "\.swift:[0-9]+:[0-9]+: (error|warning)|BUILD|error:" release.log | sort -u | head -20; grep -q "BUILD SUCCEEDED" release.log

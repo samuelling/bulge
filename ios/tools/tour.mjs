@@ -1,4 +1,4 @@
-// node ios/tools/tour.mjs check|shots  ->  the steps for a simulator run, as JSON (see Bulge/SelfCheck.swift)
+// node ios/tools/tour.mjs check|shots|camera  ->  the steps for a simulator run, as JSON (see Bulge/SelfCheck.swift)
 // Each step: a bit of script to run in the page, how long to wait before the picture is taken, and whether to turn the device or open a file first.
 const set = (id, v) => `{const e=document.getElementById('${id}');e.value=${v};e.dispatchEvent(new Event('input',{bubbles:true}))}`, click = (s) => `document.querySelector(${JSON.stringify(s)}).click();`;
 const till = (test, s = 90) => `{const t=performance.now();while(!(${test})){if(performance.now()-t>${s * 1000})throw new Error('waited ${s} s for '+${JSON.stringify(test)});await new Promise(r=>setTimeout(r,120))}}`;
@@ -55,4 +55,15 @@ const shots = [
   { name: 'tutorial', js: click('#shadeSeg [data-v=natural]') + `lab.tour.start('faces');` + till('lab.tour.ch&&lab.tour.ready') + show(7) + tell, wait: 3 },
   { name: 'your-own', open: 'scan.nii.gz', js: click('#shadeSeg [data-v=map]') + till(`!document.getElementById('step2').hidden||!document.getElementById('stepErr').hidden`, 240) + tell, wait: 1.5 },
 ];
-console.log(JSON.stringify(process.argv[2] === 'shots' ? shots : check));
+// the camera's own screens. A simulator's camera shows no face, so what the tracker would say is said for it
+const row = (s) => `await new Promise(r=>setTimeout(r,${s * 1000}));const b=document.getElementById('camBox'),r=b.getBoundingClientRect(),v=document.querySelector('.camPic');return JSON.stringify({row:b.className,at:[r.left,r.top,r.right,r.bottom].map(Math.round),picture:+getComputedStyle(v).opacity>.5&&getComputedStyle(v).visibility!=='hidden',says:document.getElementById('camMsg').textContent,size:[innerWidth,innerHeight],spill:document.documentElement.scrollWidth-innerWidth})`;
+const camera = [
+  { name: 'before', js: start + set('t', 640) + tell, wait: 1 },
+  { name: 'looking', js: click('#btnCam') + soft(`cam.net&&document.getElementById('camMsg').textContent.includes('Looking')`, 60) + row(1) },
+  { name: 'found', js: `cam.say(null);` + row(3) },
+  { name: 'on-my-head', js: click('#camSeg [data-v=over]') + row(1.5) },
+  { name: 'lost', js: click('#camSeg [data-v=room]') + `cam.say('I’ve lost your face');` + row(3) },
+  { name: 'found-sideways', turn: 'side', js: soft('innerWidth>innerHeight', 20) + `cam.say(null);` + row(3) },
+  { name: 'stopped', turn: 'up', js: soft('innerWidth<innerHeight', 20) + click('#camStop') + tell, wait: 1.5 },
+];
+console.log(JSON.stringify({ shots, camera }[process.argv[2]] || check));
