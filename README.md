@@ -231,6 +231,25 @@ Maps leave as NIfTI (functional grid), CSV (vertices, or one spot's time course)
 - Brain extraction is morphological and can fail on scans with poor contrast.
   Step 2 of the guided flow shows the outline, and the workshop has the dials.
 
+## The iPhone and iPad app
+
+[`ios/`](ios/) wraps this page for the App Store as **Bulge: Very Special MRI Viewer** (display name Bulge). There is
+one copy of everything: the build copies `index.html`, `css/`, `js/`, `vendor/`, `demo/` and `licenses.txt` into the
+app, where a small server on the device's own loopback address hands them to a full-screen web view. That way the
+camera, the worker and WebAssembly behave as they do on the web, with no connection at all.
+
+[`js/app.js`](js/app.js) is the only place where the page knows about the app. In the app it asks iOS for what a web
+view cannot do: choose and save files, open a scan sent from Files, Mail or AirDrop, keep the screen lit while there
+is work, and give the slider a feel. If iOS stops the page because a scan needed too much memory, the app starts it
+again and says so.
+
+- Build: open `ios/Bulge.xcodeproj` and run the `Bulge` scheme (iOS 17 or later).
+- Check: pushing to the branch `ios` builds it and walks it through every mode on simulated iPhones and an iPad, one
+  picture per step (`.github/workflows/ios.yml`, `ios/tools/tour.mjs`, `ios/tools/walk.py`).
+- TestFlight: the workflow *TestFlight (another repo)* in `samuelling/screech`, with repo `bulge`, project
+  `ios/Bulge.xcodeproj`, scheme `Bulge`. It builds what is on `main`.
+- Store listing: [`ios/listing.md`](ios/listing.md). Privacy and support: [`privacy.html`](privacy.html).
+
 ## Running it
 
 It is a static site: serve the folder (`python3 -m http.server`) and open it.
@@ -251,4 +270,5 @@ to the fMRI lab), `tutorial` (`faces`, `view` or `own`: straight into one chapte
 Vendored under `vendor/`: three.js (MIT), and in `vendor/face/` MediaPipe tasks-vision 1.5.0 with its
 face landmarker model (Apache-2.0). The MEGAzine mark in the corner of the start page is the one FlowScape
 has, and fades after 30 seconds of use; its eight letters are built into `css/style.css`, cut from Bowlby One SC (© 2011 Vernon Adams) and Spline Sans (© 2021 The
-Spline Sans Project Authors), both under the SIL Open Font License 1.1 (https://openfontlicense.org).
+Spline Sans Project Authors), both under the SIL Open Font License 1.1 (https://openfontlicense.org). The full terms
+of everything that travels with Bulge, the demo scans included, are in [`licenses.txt`](licenses.txt); the About panel shows them.
